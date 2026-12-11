@@ -1,0 +1,298 @@
+:root {
+  --display: "ITC Avant Garde Gothic", "ITC Avant Garde Gothic Std", "Avant Garde", "Century Gothic", "Avenir Next", Avenir, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #fff;
+  color: #1a1a1a;
+  color-scheme: light;
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+}
+
+.shell:has(.toc:not(:empty)) {
+  grid-template-columns: 16rem minmax(0, 1fr);
+}
+
+.bar {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) 9rem;
+  align-items: center;
+  gap: 1rem;
+  margin: 0;
+  padding: 0.45rem 1rem;
+  border-bottom: 1px solid #222;
+  font-family: var(--display);
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+
+.step a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.step a:hover {
+  color: #c4382a;
+}
+
+.next {
+  justify-self: end;
+}
+
+.here {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.here-text {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan {
+  flex: 0 0 auto;
+  display: inline-flex;
+  padding: 0.15rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.scan:hover,
+.scan:focus-visible {
+  color: #c4382a;
+}
+
+.here .folio {
+  margin-right: 0.6rem;
+  font-weight: 700;
+}
+
+.toc {
+  grid-column: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem 1.1rem;
+  border-right: 1px solid #222;
+  font-family: var(--display);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.toc:empty {
+  display: none;
+}
+
+.toc-tree,
+.toc-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.toc-tree ul {
+  margin-top: 0.2rem;
+  padding-left: 0.85rem;
+}
+
+.toc-tree li {
+  margin: 0.28rem 0;
+}
+
+.toc-chapter + .toc-chapter {
+  margin-top: 0.95rem;
+}
+
+.toc summary {
+  display: grid;
+  grid-template-columns: 0.7rem minmax(0, 1fr);
+  gap: 0.15rem;
+  align-items: start;
+  list-style: none;
+  cursor: pointer;
+}
+
+.toc summary::-webkit-details-marker {
+  display: none;
+}
+
+.toc summary::marker {
+  content: "";
+}
+
+.toc summary::before {
+  content: "▸";
+  color: #c4382a;
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+.toc details[open] > summary::before {
+  content: "▾";
+}
+
+.toc a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.toc a:hover,
+.toc a[aria-current="page"] {
+  color: #c4382a;
+}
+
+.toc-chapter > details > summary a,
+.toc-chapter > a {
+  font-weight: 700;
+}
+
+.toc-leaf {
+  display: block;
+  padding-left: 0.85rem;
+}
+
+.toc-kicker {
+  display: block;
+  margin-bottom: 0.12rem;
+  color: #c4382a;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.toc .iigs .gs {
+  font-size: 0.75em;
+}
+
+.toc .routine-number {
+  margin-right: 0.35rem;
+  color: #666;
+}
+
+.toc a[aria-current="page"] .routine-number {
+  color: inherit;
+}
+
+.shell:has(.toc:not(:empty)) .stage {
+  grid-column: 2;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage iframe {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #fff;
+}
+
+.scan-modal {
+  width: min(52rem, calc(100vw - 3rem));
+  max-height: calc(100vh - 2.5rem);
+  margin: auto;
+  padding: 0.75rem 0.75rem 1rem;
+  border: 0;
+  background: #fff;
+  overflow: auto;
+}
+
+.scan-modal::backdrop {
+  background: rgba(18, 18, 18, 0.72);
+}
+
+.scan-modal img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.scan-close {
+  position: sticky;
+  top: 0;
+  float: right;
+  z-index: 1;
+  width: 1.8rem;
+  height: 1.8rem;
+  margin: 0 0 0.35rem 0.35rem;
+  border: 0;
+  border-radius: 50%;
+  background: #1a1a1a;
+  color: #fff;
+  font: 1.15rem/1.8rem var(--display);
+  cursor: pointer;
+}
+
+.scan-close:hover,
+.scan-close:focus-visible {
+  background: #c4382a;
+}
+
+.catalog {
+  margin: 0;
+  padding: 2rem 2.5rem;
+  font-family: var(--display);
+}
+
+.catalog h1 {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+}
+
+.catalog ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.catalog li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 1rem;
+  margin: 0.4rem 0;
+}
+
+.catalog-book {
+  font-weight: 700;
+}
+
+.catalog-modes {
+  display: flex;
+  gap: 0.85rem;
+}
+
+.catalog a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.catalog a:hover {
+  color: #c4382a;
+}

@@ -1,0 +1,523 @@
+:root {
+  /* ITC Garamond is the text face. It is not on this Mac. Iowan Old Style is the closest oldstyle that is. */
+  --text: "ITC Garamond", "ITC Garamond Std", "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+  /* ITC Avant Garde Gothic is the display face. Avenir Next is the closest geometric gothic that is installed. */
+  --display: "ITC Avant Garde Gothic", "ITC Avant Garde Gothic Std", "Avant Garde", "Century Gothic", "Avenir Next", Avenir, sans-serif;
+  --dingbat: "Zapf Dingbats", "ITC Zapf Dingbats";
+  --listing: "Apple Courier", Courier, "Courier New", monospace;
+}
+
+body {
+  background: #fff;
+  color: #1a1a1a;
+  color-scheme: light;
+  font-family: var(--text);
+  font-size: 1.05rem;
+  line-height: 1.45;
+  max-width: 46rem;
+  margin: 2rem auto;
+  padding: 0 1.25rem;
+}
+
+h1,
+h2,
+h3,
+h4,
+.chapter-banner {
+  font-family: var(--display);
+}
+
+h1 {
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: left;
+  margin: 0.55rem 0 1.2rem;
+}
+
+.chapter-open {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  margin-top: 1.5rem;
+}
+
+.chapter-open > h1 {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  justify-self: start;
+  width: auto;
+  min-width: 0;
+  margin-top: 0.55rem;
+}
+
+/* One group is three 1px lines with 1px between them (5px), then 2px before the next group. */
+.chapter-banner {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  display: block;
+  width: max-content;
+  margin: 0;
+  color: #c4382a;
+  font-weight: 600;
+  font-size: 2rem;
+  text-align: left;
+}
+
+.chapter-banner::before,
+.chapter-banner::after {
+  content: "";
+  display: block;
+  width: 100%;
+  background: repeating-linear-gradient(
+    to bottom,
+    #222 0 1px,
+    transparent 1px 2px,
+    #222 2px 3px,
+    transparent 3px 4px,
+    #222 4px 5px,
+    transparent 5px 7px
+  );
+}
+
+/* Five groups above the words, three below. 5px per group, 2px between groups. */
+.chapter-banner::before {
+  height: 33px;
+  margin-bottom: 2px;
+}
+
+.chapter-banner::after {
+  height: 19px;
+  margin-top: 2px;
+}
+
+.chapter-banner p {
+  margin: 0;
+  padding: 0;
+  line-height: 1;
+}
+
+h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 1.6rem 0 0.6rem;
+}
+
+h2::before {
+  content: "";
+  display: block;
+  height: 10px;
+  margin-bottom: 0.4em;
+  background:
+    linear-gradient(#c4382a, #c4382a) 0 0 / 100% 2px no-repeat,
+    linear-gradient(#c4382a, #c4382a) 0 4px / 100% 2px no-repeat,
+    linear-gradient(#c4382a, #c4382a) 0 8px / 100% 2px no-repeat;
+}
+
+/* A tool call. The number and the red labels sit in the gutter. The name and the call text share the 15% baseline. */
+.routine {
+  display: grid;
+  grid-template-columns: 15% minmax(0, 1fr);
+  column-gap: 1rem;
+  align-items: baseline;
+}
+
+h2.routine-head {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  margin-bottom: 0.35rem;
+}
+
+h2.routine-head::before {
+  grid-column: 1 / -1;
+}
+
+.routine-main {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+
+.routine-main > * {
+  grid-column: 2;
+}
+
+.routine-main > .routine-part {
+  grid-column: 1 / -1;
+}
+
+.routine-part {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  margin-top: 0.75rem;
+}
+
+.routine-label {
+  grid-column: 1;
+  color: #c4382a;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.routine-part-body {
+  grid-column: 2;
+}
+
+.routine-part-body > :first-child {
+  margin-top: 0;
+}
+
+.routine-part-body > :last-child {
+  margin-bottom: 0;
+}
+
+.routine-part-body > .error-codes {
+  margin: 0;
+}
+
+h3 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 1.3rem 0 0.45rem;
+}
+
+h3::before {
+  content: "";
+  display: block;
+  height: 2px;
+  margin-bottom: 0.35em;
+  background: #c4382a;
+}
+
+h4 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 1.1rem 0 0.35rem;
+}
+
+.iigs .gs {
+  font-size: 0.75em;
+}
+
+.call {
+  font-weight: 600;
+}
+
+pre,
+code,
+.listing {
+  font-family: var(--listing);
+  font-style: normal;
+}
+
+ul {
+  list-style: none;
+  padding-left: 1.4em;
+}
+
+/* Item gap is the collapsed 1em paragraph margin. 0.8em is 20% tighter. */
+ul > li > p {
+  margin: 0;
+}
+
+ul > li + li {
+  margin-top: 0.7em;
+}
+
+ul > li {
+  position: relative;
+}
+
+ul > li::before {
+  content: "";
+  position: absolute;
+  left: calc(-1.05em - 0.5px);
+  top: calc(0.55em - 0.5px);
+  width: calc(0.28em + 1px);
+  height: calc(0.28em + 1px);
+  background: currentColor;
+}
+
+aside.admonition.important {
+  margin: 1rem 0;
+  padding: 0.35rem 0;
+  background: none;
+  border: none;
+  border-top: 1px solid #222;
+  border-bottom: 1px solid #222;
+}
+
+aside.admonition.important .admonition-title {
+  margin: 0 0 0.3rem;
+  font-weight: 700;
+  font-style: normal;
+}
+
+aside.admonition.note {
+  margin: 1rem 0;
+  background: none;
+  border: none;
+}
+
+aside.admonition.note .admonition-title,
+aside.admonition.note .admonition-title + p {
+  display: inline;
+}
+
+aside.admonition.note .admonition-title {
+  margin: 0;
+  font-weight: 700;
+  font-style: italic;
+}
+
+aside.admonition.note p {
+  font-style: normal;
+}
+
+aside.admonition.note .admonition-title::before {
+  content: "\25C6\00a0";
+  font-family: var(--dingbat);
+  font-style: normal;
+  font-weight: 400;
+}
+
+aside.admonition.note .admonition-title::after {
+  content: ": ";
+}
+
+figure.numbered img {
+  max-width: 100%;
+  height: auto;
+}
+
+figure.numbered figcaption {
+  margin: 0 0 0.4rem;
+}
+
+figure.diagram {
+  margin: 0.2rem 0 1rem;
+}
+
+figure.diagram figcaption {
+  margin: 0.4rem 0 0;
+}
+
+figure.diagram figcaption p {
+  margin: 0;
+}
+
+/* A stack is a word-row table. The box is two byte columns; the note sits beside it. */
+table.stack {
+  width: max-content;
+  max-width: 100%;
+  margin: 0.65rem 0 1rem;
+  border-collapse: collapse;
+  line-height: 1.25;
+}
+
+table.stack td {
+  vertical-align: middle;
+  padding: 0;
+  border: 0;
+}
+
+table.stack .stack-strut {
+  width: 0;
+  padding: 0;
+  border: 0;
+  line-height: 0;
+}
+
+table.stack .stack-strut::before {
+  content: "";
+  display: block;
+  height: 1.55em;
+}
+
+table.stack .stack-field,
+table.stack .stack-byte {
+  position: relative;
+  box-sizing: border-box;
+  border: 1px solid #222;
+  text-align: center;
+  white-space: nowrap;
+  padding: 0.1em 0.45em;
+}
+
+table.stack .stack-field {
+  min-width: 14.5rem;
+  background-size: 1.5rem 100%, 1.5rem 100%;
+  background-position: left top, right top;
+  background-repeat: no-repeat;
+}
+
+table.stack .stack-field em {
+  background: #fff;
+  padding: 0 0.35em;
+}
+
+table.stack .stack-byte {
+  min-width: 7.25rem;
+}
+
+table.stack .stack-note {
+  padding-left: 0.85rem;
+  white-space: nowrap;
+}
+
+table.stack .stack-open {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+  text-align: left;
+  padding-left: 0.65em;
+}
+
+table.stack .stack-sp {
+  border: 0;
+  text-align: left;
+  padding-top: 0.05em;
+  white-space: nowrap;
+}
+
+.stack-error {
+  color: #8b1e1e;
+}
+
+/* A record is a real table. The field boxes stay one byte high; the note uses the width left on the page. */
+table.record {
+  width: 100%;
+  max-width: 100%;
+  margin: 0.65rem 0 1rem;
+  table-layout: fixed;
+  line-height: 1.25;
+  border-collapse: collapse;
+}
+
+table.record td {
+  vertical-align: middle;
+  padding: 0;
+  border: 0;
+}
+
+table.record .record-offset {
+  width: 3.2rem;
+  height: 1.55em;
+  text-align: right;
+  padding-right: 0.35rem;
+  white-space: nowrap;
+}
+
+table.record .record-field {
+  position: relative;
+  box-sizing: border-box;
+  width: 8.5rem;
+  height: 1.55em;
+  border: 1px solid #222;
+  text-align: center;
+  white-space: nowrap;
+  padding: 0.1em 0.45em;
+  background-size: 1.5rem 100%, 1.5rem 100%;
+  background-position: left top, right top;
+  background-repeat: no-repeat;
+}
+
+table.record .record-field em {
+  /* The name sits in the open center. A long name covers the inner end of a stub. */
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  background: #fff;
+  padding: 0 0.35em;
+}
+
+table.record .record-field.gap {
+  height: 3.1em;
+  border-left-style: dotted;
+  border-right-style: dotted;
+}
+
+table.record .record-note {
+  padding-left: 0.85rem;
+  white-space: nowrap;
+}
+
+table.record .record-note.may-wrap {
+  white-space: normal;
+}
+
+table.record .record-label {
+  height: auto;
+  border: 0;
+  font-weight: 700;
+  padding-bottom: 0.2rem;
+  white-space: nowrap;
+}
+
+.record-head {
+  display: contents;
+}
+
+figure.numbered .caption-number {
+  display: block;
+  font-weight: 700;
+}
+
+.plain-table {
+  display: table;
+  width: auto;
+  margin: 0.35em 0 0.9em;
+  border-collapse: collapse;
+}
+
+.plain-row {
+  display: table-row;
+}
+
+.plain-cell {
+  display: table-cell;
+  vertical-align: top;
+  padding: 0.06em 1.6em 0.06em 0;
+  font-weight: 400;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  vertical-align: top;
+}
+
+tr:has(th) {
+  border-top: 1px solid #222;
+  border-bottom: 1px solid #222;
+}
+
+th {
+  padding: 0.2em 0.75em 0.15em 0;
+  font-weight: 700;
+  text-align: left;
+}
+
+.folio {
+  margin-top: 2.5rem;
+  text-align: right;
+  font-size: 0.85em;
+}
+
+body.chapter .printed-page + .printed-page {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #222;
+}
