@@ -69,10 +69,10 @@ function gridRows(body) {
   return rows;
 }
 
-function buildGrid(body, parseMyst) {
+function buildGrid(rows, parseMyst) {
   return frameBox(
     'plain-table',
-    gridRows(body).map((cells) => frameBox(
+    rows.map((cells) => frameBox(
       'plain-row',
       cells.map((cell) => frameBox('plain-cell', cell ? inlineNodes(cell, parseMyst) : [])),
     )),
@@ -109,10 +109,15 @@ function numberedTableAst(body, parseMyst) {
 function errorNodes(body, parseMyst) {
   const text = String(body ?? '').trim();
   if (!text) return [];
-  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const columns = lines.every((line) => (line.match(/\|/g) || []).length >= 2);
-  if (!columns) return parseMyst(text)?.children ?? [];
-  const table = buildGrid(lines.join('\n'), parseMyst);
+  const rows = gridRows(text);
+  if (!rows.length || rows.some((row) => row.length < 2)) return parseMyst(text)?.children ?? [];
+  // In mixed tables, align pass-through descriptions with named errors.
+  if (rows.some((row) => row.length === 3)) {
+    for (const row of rows) {
+      if (row.length === 2) row.splice(1, 0, '');
+    }
+  }
+  const table = buildGrid(rows, parseMyst);
   table.class = 'plain-table error-codes';
   return [table];
 }
@@ -485,7 +490,7 @@ const grid = {
     doc: 'The rows. | splits a row into cells. A rule of dashes is ignored.',
   },
   run(data, _vfile, ctx) {
-    return [buildGrid(data.body, ctx.parseMyst)];
+    return [buildGrid(gridRows(data.body), ctx.parseMyst)];
   },
 };
 
@@ -615,7 +620,7 @@ const errors = {
   body: {
     type: String,
     required: true,
-    doc: 'None, a sentence, or rows split by |. A row is a code, a name, and a description.',
+    doc: 'None, a sentence, or rows split by |. Use code | name | description or source | description.',
   },
   run(data, _vfile, ctx) {
     return [frameBox('routine-part', [
