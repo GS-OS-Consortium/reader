@@ -1,15 +1,52 @@
 :root {
   --display: "ITC Avant Garde Gothic", "ITC Avant Garde Gothic Std", "Avant Garde", "Century Gothic", "Avenir Next", Avenir, sans-serif;
+  --reader-bar-height: 2.6rem;
 }
 
-* {
+html {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+}
+
+.shell,
+.bar,
+.bar *,
+.toc,
+.toc *,
+.toc-backdrop,
+.catalog,
+.catalog *,
+.scan-modal,
+.scan-modal * {
   box-sizing: border-box;
 }
 
-html,
-body {
+body.reader:not(.reader-app) {
   height: 100%;
-  margin: 0;
+  background: #fff;
+  color: #1a1a1a;
+  color-scheme: light;
+}
+
+body.reader.reader-app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+body.reader.reader-app.page-books {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body.reader.reader-app > .shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
   background: #fff;
   color: #1a1a1a;
   color-scheme: light;
@@ -33,9 +70,30 @@ body {
   margin: 0;
   padding: 0.45rem 1rem;
   border-bottom: 1px solid #222;
+  background: #fff;
   font-family: var(--display);
   font-size: 0.85rem;
   line-height: 1.2;
+}
+
+.toc-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0.15rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.toc-toggle:hover,
+.toc-toggle:focus-visible {
+  color: #c4382a;
+}
+
+.toc-backdrop {
+  display: none;
 }
 
 .step a {
@@ -200,17 +258,23 @@ body {
   display: flex;
   flex-direction: column;
   grid-column: 1;
+  width: auto;
   min-width: 0;
   min-height: 0;
+  margin: 0;
+  padding: 0;
 }
 
-.stage iframe {
-  display: block;
+.page-scroll {
   flex: 1 1 auto;
   width: 100%;
   min-height: 0;
-  border: 0;
+  overflow: auto;
   background: #fff;
+}
+
+.page [id] {
+  scroll-margin-top: 0.5rem;
 }
 
 .scan-modal {
@@ -262,7 +326,9 @@ body {
 
 .catalog h1 {
   margin: 0 0 1rem;
+  font-family: var(--display);
   font-size: 1.25rem;
+  letter-spacing: normal;
 }
 
 .catalog ul {
@@ -295,4 +361,150 @@ body {
 
 .catalog a:hover {
   color: #c4382a;
+}
+
+@media (max-width: 50rem) {
+  html,
+  body.reader:not(.reader-app),
+  body.reader.reader-app,
+  body.reader.reader-app.page-books {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  body.reader.toc-open {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .shell {
+    display: block;
+    height: auto;
+  }
+
+  .shell:has(.toc:not(:empty)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell:has(.toc:not(:empty)) .stage,
+  .stage {
+    display: block;
+    grid-column: 1;
+    padding-top: var(--reader-bar-height);
+  }
+
+  body.reader.reader-app {
+    padding-top: var(--reader-bar-height);
+  }
+
+  body.reader.reader-app .stage {
+    padding-top: 0;
+  }
+
+  .bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 40;
+    width: 100%;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.45rem;
+    padding: 0.45rem 0.75rem;
+  }
+
+  .bar:has(.toc-toggle) {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+  }
+
+  .toc-toggle {
+    display: inline-flex;
+  }
+
+  .page-scroll {
+    flex: none;
+    overflow: visible;
+  }
+
+  .page-scroll > .page {
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 1rem auto 2rem;
+    padding: 0 1rem;
+    overflow-x: auto;
+  }
+
+  .page pre {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .page .routine {
+    display: block;
+  }
+
+  .page h2.routine-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.6rem;
+  }
+
+  .page h2.routine-head::before {
+    flex: 0 0 100%;
+  }
+
+  .page .routine-main,
+  .page .routine-part {
+    display: block;
+  }
+
+  .page .routine-label {
+    margin-bottom: 0.25rem;
+  }
+
+  .page .routine-part-body {
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .page [id] {
+    scroll-margin-top: calc(var(--reader-bar-height) + 0.5rem);
+  }
+
+  .toc {
+    position: fixed;
+    top: var(--reader-bar-height);
+    left: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(18rem, 86vw);
+    background: #fff;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+
+  body.toc-open .toc {
+    transform: none;
+  }
+
+  .toc-backdrop {
+    position: fixed;
+    top: var(--reader-bar-height);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 25;
+    background: rgba(18, 18, 18, 0.45);
+  }
+
+  body.toc-open .toc-backdrop {
+    display: block;
+  }
+}
+
+@media (max-width: 50rem) and (prefers-reduced-motion: reduce) {
+  .toc {
+    transition: none;
+  }
 }

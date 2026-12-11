@@ -1,0 +1,18 @@
+{
+  "name": "gsos-book-reader",
+  "private": true,
+  "scripts": {
+    "start": "node serve.mjs",
+    "chapter": "node render-chapter.mjs",
+    "sample": "node render-sample.mjs"
+  },
+  "dependencies": {
+    "js-yaml": "^4.3.2",
+    "myst-directives": "^1.8.0",
+    "myst-parser": "^1.8.0",
+    "myst-roles": "^1.8.0",
+    "myst-to-html": "^1.8.0",
+    "unist-util-visit": "^5.2.0",
+    "vfile": "^6.0.3"
+  }
+}

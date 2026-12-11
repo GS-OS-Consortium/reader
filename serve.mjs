@@ -2,14 +2,248 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { escapeHtml, pageHtml, readFrontMatter, renderPage } from './render-sample.mjs';
-import { listBooks, outlineBook, tocHeadingIdsByPage } from './toc.mjs';
-import { chapterNumber, groupPagesByChapter, renderChapterHtml } from './render-chapter.mjs';
+import { escapeHtml, pageBody, pageHtml, readFrontMatter, renderPage } from './render-sample.mjs';
+import { bookMystDir, listBooks, outlineBook, tocHeadingIdsByPage } from './toc.mjs';
+import { chapterDocument, chapterNumber, groupPagesByChapter, renderChapter } from './render-chapter.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const mystDir = path.join(root, 'myst');
-const port = Number(process.argv[2] || process.env.PORT || 8899);
-const host = '127.0.0.1';
+const readerRoot = path.dirname(fileURLToPath(import.meta.url));
+
+function loadEnvFile(filePath) {
+  if (!existsSync(filePath) || !statSync(filePath).isFile()) return;
+  for (const line of readFileSync(filePath, 'utf8').split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq < 1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"'))
+      || (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadEnvFile(path.join(readerRoot, '.env'));
+loadEnvFile(path.join(readerRoot, 'reader.env'));
+
+function parseCliArgs(argv) {
+  let configPath = null;
+  let portArg = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--config' || arg === '-c') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('-')) {
+        console.error(`Missing path after ${arg}.`);
+        process.exit(1);
+      }
+      configPath = next;
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--config=')) {
+      configPath = arg.slice('--config='.length);
+      if (!configPath) {
+        console.error('Missing path after --config=.');
+        process.exit(1);
+      }
+      continue;
+    }
+    if (arg === '--port' || arg === '-p') {
+      const next = argv[i + 1];
+      if (!next || !/^\d+$/.test(next)) {
+        console.error(`Invalid port after ${arg}.`);
+        process.exit(1);
+      }
+      portArg = Number(next);
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--port=')) {
+      const raw = arg.slice('--port='.length);
+      if (!/^\d+$/.test(raw)) {
+        console.error(`Invalid port: ${raw}`);
+        process.exit(1);
+      }
+      portArg = Number(raw);
+      continue;
+    }
+    if (arg === '--help' || arg === '-h') {
+      console.log('usage: node serve.mjs [--config <file.json>] [--port <port>]');
+      process.exit(0);
+    }
+    if (arg.startsWith('-')) {
+      console.error(`Unknown option: ${arg}`);
+      process.exit(1);
+    }
+    if (/^\d+$/.test(arg) && portArg === null) {
+      portArg = Number(arg);
+      continue;
+    }
+    if (configPath === null) {
+      configPath = arg;
+      continue;
+    }
+    console.error(`Unexpected argument: ${arg}`);
+    process.exit(1);
+  }
+  return { configPath, portArg };
+}
+
+function loadConfigFile(filePath, { required = false } = {}) {
+  const fullPath = path.resolve(filePath);
+  if (!existsSync(fullPath) || !statSync(fullPath).isFile()) {
+    if (required) {
+      console.error(`Config file not found: ${fullPath}`);
+      process.exit(1);
+    }
+    return null;
+  }
+  let data;
+  try {
+    data = JSON.parse(readFileSync(fullPath, 'utf8'));
+  } catch (error) {
+    console.error(`Invalid JSON in config file ${fullPath}: ${error.message}`);
+    process.exit(1);
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    console.error(`Config file ${fullPath} must contain a JSON object.`);
+    process.exit(1);
+  }
+  return { path: fullPath, dir: path.dirname(fullPath), data };
+}
+
+function findDefaultConfig() {
+  for (const candidate of [path.resolve('reader.json'), path.join(readerRoot, 'reader.json')]) {
+    const loaded = loadConfigFile(candidate, { required: false });
+    if (loaded) return loaded;
+  }
+  return null;
+}
+
+const cli = parseCliArgs(process.argv.slice(2));
+const explicitConfigArg = cli.configPath ?? process.env.READER_CONFIG ?? null;
+const config = explicitConfigArg
+  ? loadConfigFile(explicitConfigArg, { required: true })
+  : findDefaultConfig();
+const explicitConfig = Boolean(explicitConfigArg);
+
+function resolveBooksRoot() {
+  const fromConfig = config?.data.booksRoot ?? config?.data.books ?? config?.data.contentRoot;
+  const fromEnv = process.env.BOOKS_ROOT || process.env.CONTENT_ROOT;
+  if (explicitConfig && fromConfig) {
+    return path.resolve(config.dir, String(fromConfig));
+  }
+  if (fromEnv) {
+    return path.resolve(fromEnv);
+  }
+  if (fromConfig) {
+    return path.resolve(config.dir, String(fromConfig));
+  }
+  if (existsSync(path.resolve('books'))) return path.resolve('books');
+  return path.resolve(readerRoot, '../books');
+}
+
+const contentRoot = resolveBooksRoot();
+const port = cli.portArg
+  ?? (explicitConfig && config?.data.port !== undefined ? Number(config.data.port) : undefined)
+  ?? (process.env.PORT ? Number(process.env.PORT) : undefined)
+  ?? (config?.data.port !== undefined ? Number(config.data.port) : undefined)
+  ?? 8899;
+const host = (explicitConfig && config?.data.host)
+  || process.env.HOST
+  || config?.data.host
+  || '127.0.0.1';
+
+if (!existsSync(contentRoot)) {
+  console.warn(`Warning: books root does not exist: ${contentRoot}`);
+}
+
+function isSafeBook(book) {
+  return Boolean(book) && !book.includes('/') && !book.includes('\\') && !book.includes('..') && book !== '.';
+}
+
+function bookDir(book) {
+  return path.join(contentRoot, book);
+}
+
+function mystDirFor(book) {
+  return bookMystDir(contentRoot, book);
+}
+
+function figuresDirFor(book) {
+  return path.join(bookDir(book), 'figures');
+}
+
+function assetsDirFor(book) {
+  return path.join(bookDir(book), 'assets');
+}
+
+function configText(envName, configKey) {
+  const fromConfig = configKey ? config?.data[configKey] : undefined;
+  const fromEnv = process.env[envName];
+  let full = '';
+  if (explicitConfig && fromConfig) {
+    full = path.resolve(config.dir, String(fromConfig));
+  } else if (fromEnv) {
+    full = path.isAbsolute(fromEnv) ? fromEnv : path.resolve(readerRoot, fromEnv);
+  } else if (fromConfig) {
+    full = path.resolve(config.dir, String(fromConfig));
+  }
+  if (!full || !existsSync(full) || !statSync(full).isFile()) return '';
+  return readFileSync(full, 'utf8').replaceAll('{{year}}', String(new Date().getFullYear()));
+}
+
+function inlineFigures(html, book) {
+  const prefix = `/reader/${encodeURIComponent(book)}/figures/`;
+  return String(html).replace(/\b(src|href)="figures\//g, `$1="${prefix}`);
+}
+
+function isEmbedRequest(req, url) {
+  const dest = String(req.headers['sec-fetch-dest'] ?? '').toLowerCase();
+  if (dest === 'document') return false;
+  if (dest === 'iframe' || dest === 'frame' || dest === 'embed') return true;
+  return url.searchParams.get('embed') === '1';
+}
+
+function withEmbedGuards(html, canonicalPath, book) {
+  const baseHref = `/reader/${encodeURIComponent(book)}/`;
+  const bits = `<base href="${baseHref}"><script>if(window.top===window)location.replace(${JSON.stringify(canonicalPath)}+location.hash)</script>`;
+  if (html.includes('<head>')) return html.replace('<head>', `<head>${bits}`);
+  return bits + html;
+}
+
+function documentShell({ title, body, framed = false }) {
+  const head = configText('READER_HEAD', 'head');
+  const header = configText('READER_HEADER', 'header');
+  const footer = configText('READER_FOOTER', 'footer');
+  const classes = ['reader'];
+  if (header || footer) classes.push('reader-app');
+  if (framed && (header || footer)) classes.push('page-books');
+  const toolbox = framed
+    ? '  <link rel="stylesheet" href="/reader/styles/toolbox.css">\n'
+    : '';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(title)}</title>
+${head}
+  <link rel="stylesheet" href="/reader/styles/navigator.css">
+${toolbox}</head>
+<body class="${escapeHtml(classes.join(' '))}">
+${header}
+${body}
+${footer}
+</body>
+</html>
+`;
+}
 
 const tocCache = new Map();
 const chapterCache = new Map();
@@ -43,13 +277,14 @@ function headingOf(filePath) {
 }
 
 function tocFor(book, pages) {
+  const dir = mystDirFor(book);
   const signature = pages.map((entry) => {
-    const stat = statSync(path.join(mystDir, entry.name));
+    const stat = statSync(path.join(dir, entry.name));
     return `${entry.name}:${stat.mtimeMs}:${stat.size}`;
   }).join('|');
   const cached = tocCache.get(book);
   if (cached?.signature === signature) return cached.toc;
-  const toc = outlineBook(mystDir, pages, (name, error) => {
+  const toc = outlineBook(dir, pages, (name, error) => {
     console.error(`toc: skipped ${name}: ${error.message}`);
   });
   tocCache.set(book, { signature, toc });
@@ -67,10 +302,47 @@ function tocName(node) {
   return escapeHtml(String(node.title ?? ''));
 }
 
+function tocNodeLabel(node) {
+  if (!node) return '';
+  if (node.level === 'routine') {
+    const name = String(node.html ?? '').match(/class="routine-name"[^>]*>([^<]*)/)?.[1];
+    if (name?.trim()) return name.trim();
+    return String(node.title ?? '').replace(/^\$[0-9A-Fa-f]+\s+/, '').trim();
+  }
+  return String(node.title ?? '').trim() || String(node.label ?? '').trim();
+}
+
 function tocActive(node, page, next) {
   const nodePage = Number(node.page ?? 0);
   if (nodePage === page) return true;
   return nodePage <= page && (next === null || page < next);
+}
+
+function tocSectionForPage(nodes, page, end = null) {
+  let continued = null;
+  const last = nodes.length - 1;
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    if (!node || typeof node !== 'object') continue;
+    const next = index < last ? Number(nodes[index + 1]?.page ?? 0) : end;
+    if (!tocActive(node, page, next)) continue;
+    const children = (node.children ?? []).filter((child) => child && typeof child === 'object');
+    const labeled = tocNodeLabel(node) !== '';
+    if (labeled && Number(node.page ?? 0) === page) {
+      return { started: node, continued };
+    }
+    const child = tocSectionForPage(children, page, next);
+    if (child.started) return child;
+    continued = child.continued ?? (labeled ? node : continued);
+  }
+  return { started: null, continued };
+}
+
+function pageHeading(toc, page, meta, book) {
+  const { started, continued } = tocSectionForPage(toc, page);
+  const yaml = String(meta?.title ?? '').trim();
+  const fromYaml = yaml && yaml !== 'Page' ? yaml : '';
+  return tocNodeLabel(started) || fromYaml || tocNodeLabel(continued) || yaml || book;
 }
 
 function tocChildActive(children, page, end) {
@@ -141,7 +413,8 @@ function tocList(nodes, book, page, end, ctx) {
 function navigatorHtml({
   book, page, meta, prev, next, prevMeta, nextMeta, scan, toc,
   tocCtx = { mode: 'page' },
-  iframeSrc,
+  content,
+  chapterView = false,
   documentTitle: titleOverride,
   heading: headingOverride,
   kickerHtml,
@@ -153,7 +426,6 @@ function navigatorHtml({
 }) {
   const heading = headingOverride ?? (meta.title || book);
   const documentTitle = titleOverride ?? (meta.folio ? `${meta.folio} · ${heading}` : heading);
-  const src = iframeSrc ?? `/html/${encodeURIComponent(book)}-p${page}.html`;
   const tocHtml = toc.length ? `<ul class="toc-tree">${tocItems(toc, book, page, null, tocCtx)}</ul>` : '';
   const prevLink = prevHref ?? (prev === null ? null : pageHref(book, prev));
   const nextLink = nextHref ?? (next === null ? null : pageHref(book, next));
@@ -164,6 +436,13 @@ function navigatorHtml({
     ? ''
     : `<a rel="next" href="${escapeHtml(nextLink)}">${escapeHtml(nextLabel ?? `${stepLabel(nextMeta, next)} →`)}</a>`;
   const folioHtml = kickerHtml ?? (meta.folio ? `<span class="folio">${escapeHtml(meta.folio)}</span>` : '');
+  const tocToggle = toc.length === 0 ? '' : `
+      <button type="button" class="toc-toggle" aria-expanded="false" aria-controls="toc" aria-label="Table of contents">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>`;
+  const tocBackdrop = toc.length === 0 ? '' : '<div class="toc-backdrop"></div>';
   const scanButton = scan === '' ? '' : `
           <button type="button" class="scan" aria-haspopup="dialog" aria-controls="scan" aria-label="Show the original scan">
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
@@ -188,23 +467,33 @@ function navigatorHtml({
 </script>`;
   const hashScript = hashSync ? `
 <script>
-  const frame = document.querySelector('.stage iframe');
+  const pageScroll = document.querySelector('.page-scroll');
   const tocRoot = document.querySelector('.toc');
-  const base = ${JSON.stringify(src)};
   const prefix = location.pathname + '#';
-  if (location.hash) frame.src = base + location.hash;
-  window.addEventListener('hashchange', () => {
-    try { frame.contentWindow.location.hash = location.hash; }
-    catch { frame.src = base + location.hash; }
-  });
+
+  function scrollRoot() {
+    if (!pageScroll) return window;
+    if (window.matchMedia('(max-width: 50rem)').matches) return window;
+    const overflow = getComputedStyle(pageScroll).overflowY;
+    if (overflow === 'auto' || overflow === 'scroll') return pageScroll;
+    return window;
+  }
+
+  function viewBox(root) {
+    if (root === window) {
+      const top = bar ? bar.offsetHeight : 0;
+      return { top, bottom: window.innerHeight };
+    }
+    const box = root.getBoundingClientRect();
+    return { top: box.top, bottom: box.bottom };
+  }
 
   function tocTargets() {
-    const doc = frame.contentDocument;
-    if (!doc || !tocRoot) return [];
+    if (!tocRoot) return [];
     return [...tocRoot.querySelectorAll('a[href]')].flatMap((link) => {
       const href = link.getAttribute('href') ?? '';
       if (!href.startsWith(prefix)) return [];
-      const el = doc.getElementById(decodeURIComponent(href.slice(prefix.length)));
+      const el = document.getElementById(decodeURIComponent(href.slice(prefix.length)));
       return el ? [{ link, el }] : [];
     });
   }
@@ -236,10 +525,10 @@ function navigatorHtml({
   function markScroll() {
     const items = tocTargets();
     if (items.length === 0) return;
-    const viewH = frame.contentWindow?.innerHeight ?? 0;
+    const view = viewBox(scrollRoot());
     const visible = items.filter((item) => {
       const box = item.el.getBoundingClientRect();
-      return box.bottom > 0 && box.top < viewH;
+      return box.bottom > view.top && box.top < view.bottom;
     });
     if (visible.length) {
       markLinks(visible.map((item) => item.link));
@@ -247,7 +536,7 @@ function navigatorHtml({
     }
     let previous = items[0];
     for (const item of items) {
-      if (item.el.getBoundingClientRect().bottom <= 0) previous = item;
+      if (item.el.getBoundingClientRect().bottom <= view.top) previous = item;
     }
     markLinks([previous.link]);
   }
@@ -260,7 +549,7 @@ function navigatorHtml({
   }
 
   let ticking = false;
-  function onFrameScroll() {
+  function onPageScroll() {
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(() => {
@@ -269,22 +558,46 @@ function navigatorHtml({
     });
   }
 
-  function bindFrame() {
-    const win = frame.contentWindow;
-    if (!win) return;
-    win.removeEventListener('scroll', onFrameScroll);
-    win.addEventListener('scroll', onFrameScroll, { passive: true });
+  let bound = null;
+  function bindScroll() {
+    const root = scrollRoot();
+    const target = root === window ? window : root;
+    if (bound && bound !== target) bound.removeEventListener('scroll', onPageScroll);
+    target.addEventListener('scroll', onPageScroll, { passive: true });
+    bound = target;
     markScroll();
   }
 
-  frame.addEventListener('load', bindFrame);
-  if (frame.contentDocument?.readyState === 'complete') bindFrame();
+  bindScroll();
+  window.addEventListener('resize', bindScroll);
   markHash();
   window.addEventListener('hashchange', markHash);
 </script>` : '';
   const tocScript = toc.length === 0 ? '' : `
 <script>
   const toc = document.querySelector('.toc');
+  const tocToggle = document.querySelector('.toc-toggle');
+  const tocBackdrop = document.querySelector('.toc-backdrop');
+
+  function setTocOpen(open) {
+    document.body.classList.toggle('toc-open', open);
+    tocToggle?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  tocToggle?.addEventListener('click', () => {
+    setTocOpen(!document.body.classList.contains('toc-open'));
+  });
+  tocBackdrop?.addEventListener('click', () => setTocOpen(false));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') setTocOpen(false);
+  });
+  toc.querySelectorAll('a[href]').forEach((link) => {
+    link.addEventListener('click', () => setTocOpen(false));
+  });
+  window.addEventListener('resize', () => {
+    if (!window.matchMedia('(max-width: 50rem)').matches) setTocOpen(false);
+  });
+
   const current = [...toc.querySelectorAll('a[aria-current="page"]')];
   const link = current.at(-1);
   if (link) {
@@ -292,19 +605,17 @@ function navigatorHtml({
     toc.scrollTop += top - toc.clientHeight / 2 + link.offsetHeight / 2;
   }
 </script>`;
+  const pageClass = chapterView ? 'page chapter' : 'page';
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${escapeHtml(documentTitle)}</title>
-  <link rel="stylesheet" href="/styles/navigator.css">
-</head>
-<body>
-<div class="shell">
-  <aside class="toc" aria-label="Table of contents">${tocHtml}</aside>
-  <main class="stage">
+  return documentShell({
+    title: documentTitle,
+    framed: true,
+    body: `<div class="shell">
+  ${tocBackdrop}
+  <aside class="toc" id="toc" aria-label="Table of contents">${tocHtml}</aside>
+  <main id="main" class="stage">
     <header class="bar">
+      ${tocToggle}
       <div class="step prev">
         ${prevHtml}
       </div>
@@ -318,19 +629,46 @@ function navigatorHtml({
         ${nextHtml}
       </div>
     </header>
-    <iframe src="${escapeHtml(src)}" title="${escapeHtml(documentTitle)}"></iframe>
+    <div class="page-scroll">
+      <article class="${pageClass}">${content}</article>
+    </div>
   </main>
 </div>
 ${scanDialog}
+<script>
+  const bar = document.querySelector('.bar');
+  function syncBarHeight() {
+    if (!bar) return;
+    document.documentElement.style.setProperty('--reader-bar-height', bar.offsetHeight + 'px');
+  }
+  syncBarHeight();
+  window.addEventListener('resize', syncBarHeight);
+
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const focused = event.target;
+    if (focused instanceof HTMLElement) {
+      if (focused.isContentEditable) return;
+      const tag = focused.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    }
+    if (document.querySelector('dialog[open]')) return;
+    const rel = event.key === 'ArrowLeft' ? 'prev' : 'next';
+    const link = document.querySelector(\`a[rel="\${rel}"]\`);
+    if (!link) return;
+    event.preventDefault();
+    link.click();
+  });
+</script>
 ${hashScript}
-${tocScript}
-</body>
-</html>
-`;
+${tocScript}`,
+  });
 }
 
 function renderErrorPage(filePath, error) {
-  const where = path.relative(root, filePath);
+  const where = path.relative(contentRoot, filePath);
   const detail = error?.message || String(error);
   return `<!DOCTYPE html>
 <html lang="en">
@@ -347,10 +685,11 @@ ${escapeHtml(detail)}</pre>
 `;
 }
 
-function send(res, status, body, type) {
+function send(res, status, body, type, extra = {}) {
   res.writeHead(status, {
     'Content-Type': type,
     'Cache-Control': 'no-store',
+    ...extra,
   });
   res.end(body);
 }
@@ -359,8 +698,14 @@ function sendText(res, status, message) {
   send(res, status, message, 'text/plain; charset=utf-8');
 }
 
-function sendHtml(res, status, html) {
-  send(res, status, html, 'text/html; charset=utf-8');
+function sendHtml(res, status, html, extra) {
+  send(res, status, html, 'text/html; charset=utf-8', extra);
+}
+
+function sendEmbedHtml(res, html, canonicalPath, book) {
+  sendHtml(res, 200, withEmbedGuards(html, canonicalPath, book), {
+    'X-Robots-Tag': 'noindex',
+  });
 }
 
 function sendStatic(res, baseDir, rel) {
@@ -387,7 +732,7 @@ function catalogHtml(books) {
   const items = names.map((book) => {
     const entries = books.get(book);
     const firstPage = entries[0].page;
-    const firstChapter = [...groupPagesByChapter(mystDir, entries).keys()]
+    const firstChapter = [...groupPagesByChapter(mystDirFor(book), entries).keys()]
       .sort((left, right) => Number(left) - Number(right))[0];
     const chapterLink = firstChapter
       ? `<a href="${escapeHtml(chapterHref(book, firstChapter))}">chapter</a>`
@@ -400,21 +745,13 @@ function catalogHtml(books) {
       </span>
     </li>`;
   }).join('');
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Books</title>
-  <link rel="stylesheet" href="/styles/navigator.css">
-</head>
-<body>
-<main class="catalog">
+  return documentShell({
+    title: 'Books',
+    body: `<main id="main" class="catalog">
   <h1>Books</h1>
   <ul>${items}</ul>
-</main>
-</body>
-</html>
-`;
+</main>`,
+  });
 }
 
 function sendRedirect(res, location) {
@@ -426,7 +763,7 @@ function sendRedirect(res, location) {
 }
 
 function sendCatalog(res) {
-  const books = listBooks(mystDir);
+  const books = listBooks(contentRoot);
   if (books.size === 0) {
     sendText(res, 404, 'No pages found.');
     return;
@@ -435,7 +772,7 @@ function sendCatalog(res) {
 }
 
 function readerPathFromQuery(url) {
-  const books = listBooks(mystDir);
+  const books = listBooks(contentRoot);
   if (books.size === 0) return null;
   const names = [...books.keys()].sort((left, right) => left.localeCompare(right));
   const book = url.searchParams.get('book') ?? names[0];
@@ -451,8 +788,17 @@ function readerPathFromQuery(url) {
   return pageHref(book, page);
 }
 
-function sendNavigator(book, page, res) {
-  const books = listBooks(mystDir);
+function sendNavigator(book, page, req, url, res) {
+  const canonical = pageHref(book, page);
+  if (isEmbedRequest(req, url)) {
+    sendRenderedPage(book, page, res, canonical);
+    return;
+  }
+  if (url.searchParams.has('embed')) {
+    sendRedirect(res, canonical);
+    return;
+  }
+  const books = listBooks(contentRoot);
   if (books.size === 0) {
     sendText(res, 404, 'No pages found.');
     return;
@@ -470,22 +816,37 @@ function sendNavigator(book, page, res) {
   const index = pageNumbers.indexOf(page);
   const prev = index > 0 ? pageNumbers[index - 1] : null;
   const next = index < pageNumbers.length - 1 ? pageNumbers[index + 1] : null;
-  const fileFor = (number) => path.join(mystDir, entries.find((entry) => entry.page === number).name);
-  const meta = headingOf(fileFor(page));
+  const dir = mystDirFor(book);
+  const fileFor = (number) => path.join(dir, entries.find((entry) => entry.page === number).name);
+  const file = fileFor(page);
+  const meta = headingOf(file);
   const prevMeta = prev === null ? null : headingOf(fileFor(prev));
   const nextMeta = next === null ? null : headingOf(fileFor(next));
   const scanFile = `${book}-p${page}.png`;
-  const scan = existsSync(path.join(root, 'tmp', scanFile)) ? `/tmp/${encodeURIComponent(scanFile)}` : '';
+  const scan = existsSync(path.join(assetsDirFor(book), scanFile))
+    ? `/reader/${encodeURIComponent(book)}/assets/${encodeURIComponent(scanFile)}`
+    : '';
   const toc = tocFor(book, entries);
+  const heading = pageHeading(toc, page, meta, book);
+  let content;
+  try {
+    content = inlineFigures(pageBody(renderPage(file)), book);
+  } catch (error) {
+    console.error(`render ${path.basename(file)}: ${error.message}`);
+    sendHtml(res, 500, renderErrorPage(file, error));
+    return;
+  }
   sendHtml(res, 200, navigatorHtml({
-    book, page, meta, prev, next, prevMeta, nextMeta, scan, toc,
+    book, page, meta, prev, next, prevMeta, nextMeta, scan, toc, content,
+    heading,
   }));
 }
 
-function pageIndex(entries) {
+function pageIndex(book, entries) {
+  const dir = mystDirFor(book);
   const chapterOfPage = new Map();
   for (const entry of entries) {
-    const meta = headingOf(path.join(mystDir, entry.name));
+    const meta = headingOf(path.join(dir, entry.name));
     const chapter = chapterNumber(meta.folio);
     if (chapter) chapterOfPage.set(entry.page, chapter);
   }
@@ -500,8 +861,17 @@ function chapterOrder(chapterOfPage) {
   return seen;
 }
 
-function sendChapterNavigator(book, chapter, res) {
-  const books = listBooks(mystDir);
+function sendChapterNavigator(book, chapter, req, url, res) {
+  const canonical = chapterHref(book, chapter);
+  if (isEmbedRequest(req, url)) {
+    sendRenderedChapter(book, chapter, res, canonical);
+    return;
+  }
+  if (url.searchParams.has('embed')) {
+    sendRedirect(res, canonical);
+    return;
+  }
+  const books = listBooks(contentRoot);
   if (books.size === 0) {
     sendText(res, 404, 'No pages found.');
     return;
@@ -511,13 +881,14 @@ function sendChapterNavigator(book, chapter, res) {
     return;
   }
   const entries = books.get(book);
-  const groups = groupPagesByChapter(mystDir, entries);
+  const dir = mystDirFor(book);
+  const groups = groupPagesByChapter(dir, entries);
   const group = groups.get(String(chapter));
   if (!group) {
     sendText(res, 404, 'Unknown chapter.');
     return;
   }
-  const chapterOfPage = pageIndex(entries);
+  const chapterOfPage = pageIndex(book, entries);
   const order = chapterOrder(chapterOfPage);
   const index = order.indexOf(String(chapter));
   const prev = index > 0 ? order[index - 1] : null;
@@ -525,10 +896,22 @@ function sendChapterNavigator(book, chapter, res) {
   const toc = tocFor(book, entries);
   const tocChapter = toc.find((node) => chapterOfPage.get(Number(node.page)) === String(chapter));
   const heading = tocChapter?.title
-    || headingOf(path.join(mystDir, group.pages[0].name)).title
+    || headingOf(path.join(dir, group.pages[0].name)).title
     || `Chapter ${chapter}`;
   const label = String(tocChapter?.label ?? '').trim() || `Chapter ${chapter}`;
   const firstPage = group.pages[0].page;
+  let chapterContent;
+  try {
+    chapterContent = cachedChapter(book, chapter, entries);
+  } catch (error) {
+    console.error(`render ${book} chapter ${chapter}: ${error.message}`);
+    sendHtml(res, 500, renderErrorPage(path.join(dir, `${book}-c${chapter}`), error));
+    return;
+  }
+  if (chapterContent === null) {
+    sendText(res, 404, 'Unknown chapter.');
+    return;
+  }
   sendHtml(res, 200, navigatorHtml({
     book,
     page: firstPage,
@@ -540,7 +923,8 @@ function sendChapterNavigator(book, chapter, res) {
     scan: '',
     toc,
     tocCtx: { mode: 'chapter', chapter: String(chapter), chapterOfPage },
-    iframeSrc: `/html/${encodeURIComponent(book)}-c${chapter}.html`,
+    content: chapterContent.body,
+    chapterView: true,
     documentTitle: `${label} · ${heading}`,
     heading,
     kickerHtml: `<span class="folio">${escapeHtml(label)}</span>`,
@@ -552,55 +936,62 @@ function sendChapterNavigator(book, chapter, res) {
   }));
 }
 
-function chapterSignature(entries) {
+function chapterSignature(book, entries) {
+  const dir = mystDirFor(book);
   return entries.map((entry) => {
-    const stat = statSync(path.join(mystDir, entry.name));
+    const stat = statSync(path.join(dir, entry.name));
     return `${entry.name}:${stat.mtimeMs}:${stat.size}`;
   }).join('|');
 }
 
-function sendRenderedChapter(book, chapter, res) {
-  const entries = listBooks(mystDir).get(book);
+function cachedChapter(book, chapter, entries) {
+  const signature = chapterSignature(book, entries);
+  const key = String(chapter);
+  const cached = chapterCache.get(book);
+  if (cached?.signature === signature && cached.chapters.has(key)) {
+    return cached.chapters.get(key);
+  }
+  const toc = tocFor(book, entries);
+  const result = renderChapter(mystDirFor(book), book, key, entries, tocHeadingIdsByPage(toc));
+  if (result === null) return null;
+  const record = { title: result.title, body: inlineFigures(result.body, book) };
+  const chapters = cached?.signature === signature ? cached.chapters : new Map();
+  chapters.set(key, record);
+  chapterCache.set(book, { signature, chapters });
+  return record;
+}
+
+function sendRenderedChapter(book, chapter, res, canonicalPath = chapterHref(book, chapter)) {
+  const entries = listBooks(contentRoot).get(book);
   if (!entries) {
     sendText(res, 404, 'Unknown page.');
     return;
   }
-  const signature = chapterSignature(entries);
-  const key = String(chapter);
-  const cached = chapterCache.get(book);
-  if (cached?.signature === signature && cached.chapters.has(key)) {
-    sendHtml(res, 200, cached.chapters.get(key));
-    return;
-  }
-  const toc = tocFor(book, entries);
-  let html;
+  let record;
   try {
-    html = renderChapterHtml(mystDir, book, key, entries, tocHeadingIdsByPage(toc));
+    record = cachedChapter(book, chapter, entries);
   } catch (error) {
     console.error(`render ${book} chapter ${chapter}: ${error.message}`);
-    sendHtml(res, 500, renderErrorPage(path.join(mystDir, `${book}-c${chapter}`), error));
+    sendHtml(res, 500, renderErrorPage(path.join(mystDirFor(book), `${book}-c${chapter}`), error));
     return;
   }
-  if (html === null) {
+  if (record === null) {
     sendText(res, 404, 'Unknown chapter.');
     return;
   }
-  const chapters = cached?.signature === signature ? cached.chapters : new Map();
-  chapters.set(key, html);
-  chapterCache.set(book, { signature, chapters });
-  sendHtml(res, 200, html);
+  sendEmbedHtml(res, chapterDocument(record.title, record.body), canonicalPath, book);
 }
 
-function sendRenderedPage(book, page, res) {
-  const entries = listBooks(mystDir).get(book);
+function sendRenderedPage(book, page, res, canonicalPath = pageHref(book, page)) {
+  const entries = listBooks(contentRoot).get(book);
   const entry = entries?.find((item) => item.page === page);
   if (!entry || entry.name !== path.basename(entry.name)) {
     sendText(res, 404, 'Unknown page.');
     return;
   }
-  const file = path.join(mystDir, entry.name);
+  const file = path.join(mystDirFor(book), entry.name);
   try {
-    sendHtml(res, 200, pageHtml(renderPage(file)));
+    sendEmbedHtml(res, pageHtml(renderPage(file)), canonicalPath, book);
   } catch (error) {
     console.error(`render ${entry.name}: ${error.message}`);
     sendHtml(res, 500, renderErrorPage(file, error));
@@ -641,35 +1032,47 @@ function handle(req, res) {
     return;
   }
   const readerMatch = pathName.match(/^\/reader\/([^/]+)\/page\/(\d+)$/);
-  if (readerMatch && !readerMatch[1].includes('..')) {
-    sendNavigator(readerMatch[1], Number(readerMatch[2]), res);
+  if (readerMatch && isSafeBook(readerMatch[1])) {
+    sendNavigator(readerMatch[1], Number(readerMatch[2]), req, url, res);
     return;
   }
   const chapterReaderMatch = pathName.match(/^\/reader\/([^/]+)\/chapter\/(\d+)$/);
-  if (chapterReaderMatch && !chapterReaderMatch[1].includes('..')) {
-    sendChapterNavigator(chapterReaderMatch[1], chapterReaderMatch[2], res);
+  if (chapterReaderMatch && isSafeBook(chapterReaderMatch[1])) {
+    sendChapterNavigator(chapterReaderMatch[1], chapterReaderMatch[2], req, url, res);
     return;
   }
-  const pageMatch = pathName.match(/^\/html\/(.+)-p(\d+)\.html$/);
-  if (pageMatch && !pageMatch[1].includes('/') && !pageMatch[1].includes('..')) {
-    sendRenderedPage(pageMatch[1], Number(pageMatch[2]), res);
+  const pageMatch = pathName.match(/^\/reader\/html\/(.+)-p(\d+)\.html$/);
+  if (pageMatch && isSafeBook(pageMatch[1])) {
+    const canonical = pageHref(pageMatch[1], Number(pageMatch[2]));
+    if (!isEmbedRequest(req, url)) {
+      sendRedirect(res, canonical);
+      return;
+    }
+    sendRenderedPage(pageMatch[1], Number(pageMatch[2]), res, canonical);
     return;
   }
-  const chapterMatch = pathName.match(/^\/html\/(.+)-c(\d+)\.html$/);
-  if (chapterMatch && !chapterMatch[1].includes('/') && !chapterMatch[1].includes('..')) {
-    sendRenderedChapter(chapterMatch[1], chapterMatch[2], res);
+  const chapterMatch = pathName.match(/^\/reader\/html\/(.+)-c(\d+)\.html$/);
+  if (chapterMatch && isSafeBook(chapterMatch[1])) {
+    const canonical = chapterHref(chapterMatch[1], chapterMatch[2]);
+    if (!isEmbedRequest(req, url)) {
+      sendRedirect(res, canonical);
+      return;
+    }
+    sendRenderedChapter(chapterMatch[1], chapterMatch[2], res, canonical);
     return;
   }
-  if (pathName.startsWith('/styles/')) {
-    sendStatic(res, path.join(root, 'styles'), pathName.slice('/styles/'.length));
+  if (pathName.startsWith('/reader/styles/')) {
+    sendStatic(res, path.join(readerRoot, 'styles'), pathName.slice('/reader/styles/'.length));
     return;
   }
-  if (pathName.startsWith('/html/figures/')) {
-    sendStatic(res, path.join(root, 'html', 'figures'), pathName.slice('/html/figures/'.length));
+  const figureMatch = pathName.match(/^\/reader\/([^/]+)\/figures\/(.+)$/);
+  if (figureMatch && isSafeBook(figureMatch[1])) {
+    sendStatic(res, figuresDirFor(figureMatch[1]), figureMatch[2]);
     return;
   }
-  if (pathName.startsWith('/tmp/')) {
-    sendStatic(res, path.join(root, 'tmp'), pathName.slice('/tmp/'.length));
+  const assetMatch = pathName.match(/^\/reader\/([^/]+)\/assets\/(.+)$/);
+  if (assetMatch && isSafeBook(assetMatch[1])) {
+    sendStatic(res, assetsDirFor(assetMatch[1]), assetMatch[2]);
     return;
   }
   sendText(res, 404, 'Not found.');
@@ -687,4 +1090,5 @@ const server = createServer((req, res) => {
 
 server.listen(port, host, () => {
   console.log(`viewer http://${host}:${port}/reader/`);
+  console.log(`books ${contentRoot}`);
 });

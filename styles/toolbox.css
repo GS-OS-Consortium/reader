@@ -7,7 +7,8 @@
   --listing: "Apple Courier", Courier, "Courier New", monospace;
 }
 
-body {
+body:not(.reader),
+.page {
   background: #fff;
   color: #1a1a1a;
   color-scheme: light;
@@ -19,20 +20,34 @@ body {
   padding: 0 1.25rem;
 }
 
-h1,
-h2,
-h3,
-h4,
-.chapter-banner {
-  font-family: var(--display);
+:where(body:not(.reader)) p,
+.page p {
+  margin: 1em 0;
 }
 
-h1 {
+:where(body:not(.reader)) a,
+.page a {
+  color: #0b5e8a;
+}
+
+:where(body:not(.reader)) :is(h1, h2, h3, h4, .chapter-banner),
+.page :is(h1, h2, h3, h4, .chapter-banner) {
+  font-family: var(--display);
+  letter-spacing: normal;
+}
+
+:where(body:not(.reader)) h1,
+.page h1 {
   font-size: 2rem;
   font-weight: 600;
   line-height: 1.15;
   text-align: left;
   margin: 0.55rem 0 1.2rem;
+}
+
+:where(body:not(.reader)) h1 em,
+.page h1 em {
+  font-weight: inherit;
 }
 
 .chapter-open {
@@ -97,13 +112,16 @@ h1 {
   line-height: 1;
 }
 
-h2 {
+:where(body:not(.reader)) h2,
+.page h2 {
   font-size: 1.25rem;
   font-weight: 700;
+  line-height: 1.45;
   margin: 1.6rem 0 0.6rem;
 }
 
-h2::before {
+:where(body:not(.reader)) h2::before,
+.page h2::before {
   content: "";
   display: block;
   height: 10px;
@@ -120,6 +138,12 @@ h2::before {
   grid-template-columns: 15% minmax(0, 1fr);
   column-gap: 1rem;
   align-items: baseline;
+}
+
+/* A continued call has no headline to share a baseline with. Baseline alignment throws its text off the page. */
+.routine.continued,
+.routine.continued .routine-main {
+  align-items: start;
 }
 
 h2.routine-head {
@@ -180,13 +204,16 @@ h2.routine-head::before {
   margin: 0;
 }
 
-h3 {
+:where(body:not(.reader)) h3,
+.page h3 {
   font-size: 1.15rem;
   font-weight: 700;
+  line-height: 1.45;
   margin: 1.3rem 0 0.45rem;
 }
 
-h3::before {
+:where(body:not(.reader)) h3::before,
+.page h3::before {
   content: "";
   display: block;
   height: 2px;
@@ -194,9 +221,11 @@ h3::before {
   background: #c4382a;
 }
 
-h4 {
+:where(body:not(.reader)) h4,
+.page h4 {
   font-size: 1.05rem;
   font-weight: 700;
+  line-height: 1.45;
   margin: 1.1rem 0 0.35rem;
 }
 
@@ -208,32 +237,41 @@ h4 {
   font-weight: 600;
 }
 
-pre,
-code,
-.listing {
+:where(body:not(.reader)) :is(pre, code, .listing),
+.page :is(pre, code, .listing) {
   font-family: var(--listing);
   font-style: normal;
 }
 
-ul {
+:where(body:not(.reader)) :is(pre, .listing, [class*="language-"]),
+.page :is(pre, .listing, [class*="language-"]) {
+  line-height: 1.05;
+}
+
+:where(body:not(.reader)) ul,
+.page ul {
   list-style: none;
   padding-left: 1.4em;
 }
 
 /* Item gap is the collapsed 1em paragraph margin. 0.8em is 20% tighter. */
-ul > li > p {
+:where(body:not(.reader)) ul > li > p,
+.page ul > li > p {
   margin: 0;
 }
 
-ul > li + li {
+:where(body:not(.reader)) ul > li + li,
+.page ul > li + li {
   margin-top: 0.7em;
 }
 
-ul > li {
+:where(body:not(.reader)) ul > li,
+.page ul > li {
   position: relative;
 }
 
-ul > li::before {
+:where(body:not(.reader)) ul > li::before,
+.page ul > li::before {
   content: "";
   position: absolute;
   left: calc(-1.05em - 0.5px);
@@ -256,6 +294,11 @@ aside.admonition.important .admonition-title {
   margin: 0 0 0.3rem;
   font-weight: 700;
   font-style: normal;
+}
+
+/* Body copy keeps a 1em bottom margin. Inside this box that margin sits above the rule. */
+aside.admonition.important > :last-child {
+  margin-bottom: 0;
 }
 
 aside.admonition.note {
@@ -370,6 +413,10 @@ table.stack .stack-note {
   white-space: nowrap;
 }
 
+table.stack .stack-tail {
+  border-bottom: 0;
+}
+
 table.stack .stack-open {
   border-right-color: transparent;
   border-bottom-color: transparent;
@@ -380,7 +427,7 @@ table.stack .stack-open {
 table.stack .stack-sp {
   border: 0;
   text-align: left;
-  padding-top: 0.05em;
+  padding-left: 0.35em;
   white-space: nowrap;
 }
 
@@ -489,34 +536,36 @@ figure.numbered .caption-number {
   font-weight: 400;
 }
 
-table {
+:where(body:not(.reader), .page) table {
   width: 100%;
   border-collapse: collapse;
 }
 
-th,
-td {
+:where(body:not(.reader), .page) :is(th, td) {
   vertical-align: top;
+  padding: 0.06em 0.9em 0.06em 0;
 }
 
-tr:has(th) {
+:where(body:not(.reader), .page) tr:has(th) {
   border-top: 1px solid #222;
   border-bottom: 1px solid #222;
 }
 
-th {
-  padding: 0.2em 0.75em 0.15em 0;
+:where(body:not(.reader), .page) th {
+  padding: 0.2em 0.9em 0.15em 0;
   font-weight: 700;
   text-align: left;
 }
 
-.folio {
+body:not(.reader) .folio,
+.page .folio {
   margin-top: 2.5rem;
   text-align: right;
   font-size: 0.85em;
 }
 
-body.chapter .printed-page + .printed-page {
+body:not(.reader).chapter .printed-page + .printed-page,
+.page.chapter .printed-page + .printed-page {
   margin-top: 2rem;
   padding-top: 1.25rem;
   border-top: 1px solid #222;

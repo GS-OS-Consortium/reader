@@ -2,38 +2,60 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { mystParse } from 'myst-parser';
 import { mystToHtml } from 'myst-to-html';
-import toolbox from '../plugins/toolbox.mjs';
+import toolbox from './plugins/toolbox.mjs';
 
 const levels = { 1: 'chapter', 2: 'section', 3: 'subsection', 4: 'section3' };
 
+export function bookMystDir(booksDir, book) {
+  return path.join(booksDir, book, 'myst');
+}
+
+function pageNumberFromName(book, name) {
+  const match = name.match(/^(?:(.*)-)?p(\d+)\.myst$/);
+  if (!match) return null;
+  if (match[1] && match[1] !== book) return null;
+  return Number(match[2]);
+}
+
 /** @returns {Map<string, {name: string, page: number}[]>} */
-export function listBooks(mystDir) {
+export function listBooks(booksDir) {
   const books = new Map();
-  let names;
+  let entries;
   try {
-    names = readdirSync(mystDir);
+    entries = readdirSync(booksDir, { withFileTypes: true });
   } catch (error) {
     if (error.code === 'ENOENT') return books;
     throw error;
   }
-  for (const name of names) {
-    const match = name.match(/^(.*)-p(\d+)\.myst$/);
-    if (!match) continue;
-    const book = match[1];
-    if (!books.has(book)) books.set(book, []);
-    books.get(book).push({ name, page: Number(match[2]) });
-  }
-  for (const pages of books.values()) {
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+    const book = entry.name;
+    let names;
+    try {
+      names = readdirSync(bookMystDir(booksDir, book));
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue;
+      throw error;
+    }
+    const pages = [];
+    for (const name of names) {
+      const page = pageNumberFromName(book, name);
+      if (page === null) continue;
+      pages.push({ name, page });
+    }
+    if (pages.length === 0) continue;
     pages.sort((left, right) => left.page - right.page);
+    books.set(book, pages);
   }
   return books;
 }
 
-export function buildToc(mystDir, onError) {
-  const books = listBooks(mystDir);
+export function buildToc(booksDir, onError) {
+  const books = listBooks(booksDir);
   const toc = {};
   for (const book of [...books.keys()].sort((left, right) => left.localeCompare(right))) {
-    toc[book] = outlineBook(mystDir, books.get(book), onError);
+    toc[book] = outlineBook(bookMystDir(booksDir, book), books.get(book), onError);
   }
   return toc;
 }

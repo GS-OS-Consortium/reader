@@ -7,15 +7,17 @@ import { defaultRoles } from 'myst-roles';
 import { mystToHtml } from 'myst-to-html';
 import { VFile } from 'vfile';
 import { visit } from 'unist-util-visit';
-import { applyDirectives } from '../node_modules/myst-parser/dist/directives.js';
-import { applyRoles } from '../node_modules/myst-parser/dist/roles.js';
-import toolbox from '../plugins/toolbox.mjs';
+import toolbox from './plugins/toolbox.mjs';
 import { stampTocIds } from './toc.mjs';
 
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const mystParserEntry = import.meta.resolve('myst-parser');
+const { applyDirectives } = await import(new URL('./directives.js', mystParserEntry));
+const { applyRoles } = await import(new URL('./roles.js', mystParserEntry));
+
+const readerRoot = path.dirname(fileURLToPath(import.meta.url));
 
 function resolveArg(name) {
-  return path.resolve(scriptDir, name);
+  return path.resolve(readerRoot, name);
 }
 
 export function escapeHtml(value) {
@@ -48,18 +50,29 @@ function readPageRecord(filePath) {
   const body = source.replace(/^---\n[\s\S]*?\n---\n?/, '');
   return {
     pdf: Number.isInteger(pdf) ? pdf : null,
-    chapter: folio.match(/^(\d+)-/)?.[1] ?? '',
+    chapter: chapterFromFolio(folio),
     kinds: captionKinds(body),
   };
 }
 
+function chapterFromFolio(folio) {
+  const numbered = folio.match(/^(\d+)-/);
+  if (numbered) return numbered[1];
+  if (/^[ivxlcdm]+$/i.test(folio)) return 'P';
+  return '';
+}
+
 function captionNumbers(filePath, bodySource) {
   const base = path.basename(filePath);
-  const book = base.match(/^(.*)-p\d+\.myst$/)?.[1];
+  const match = base.match(/^(?:(.*)-)?p\d+\.myst$/);
   const current = readPageRecord(filePath);
-  if (!book || !current.chapter || !Number.isInteger(current.pdf)) return [];
+  if (!match || !current.chapter || !Number.isInteger(current.pdf)) return [];
+  const bookPrefix = match[1] ?? '';
   const pages = readdirSync(path.dirname(filePath))
-    .filter((name) => name.startsWith(`${book}-p`) && name.endsWith('.myst'))
+    .filter((name) => {
+      const m = name.match(/^(?:(.*)-)?p\d+\.myst$/);
+      return m && (m[1] ?? '') === bookPrefix;
+    })
     .map((name) => readPageRecord(path.join(path.dirname(filePath), name)))
     .filter((page) => page.chapter === current.chapter && Number.isInteger(page.pdf))
     .sort((left, right) => left.pdf - right.pdf);
@@ -194,7 +207,9 @@ function parseMyst(content, opts) {
     alt: ['paragraph', 'reference', 'blockquote', 'list', 'footnote_def'],
   });
   const tree = tokensToMyst(content, tokenizer.parse(content, { vfile }), {});
-  applyDirectives(tree, [...defaultDirectives, ...(parsed.directives ?? [])], vfile, {
+  const extras = parsed.directives ?? [];
+  const extraNames = new Set(extras.map((spec) => spec.name));
+  applyDirectives(tree, [...extras, ...defaultDirectives.filter((spec) => !extraNames.has(spec.name))], vfile, {
     parseMyst: (source, offset = 0) => {
       const mdast = parseMyst(source, parsed);
       visit(mdast, (node) => {
@@ -230,7 +245,7 @@ export function renderPage(inputPath, { headingIds } = {}) {
     '$1',
   );
   body = body.replace(
-    /(<div class="chapter-banner">[\s\S]*?<\/div>\s*<h1>[\s\S]*?<\/h1>)/,
+    /(<div class="chapter-banner">[\s\S]*?<\/div>\s*<h1\b[^>]*>[\s\S]*?<\/h1>)/,
     '<div class="chapter-open">$1</div>',
   );
   body = addCaptionNumbers(body, captionNumbers(inputPath, bodySource));
@@ -243,6 +258,11 @@ export function renderPage(inputPath, { headingIds } = {}) {
   };
 }
 
+export function pageBody({ body, folio }) {
+  return `${body}
+${folio ? `<p class="folio">${escapeHtml(folio)}</p>` : ''}`;
+}
+
 export function pageHtml({ title, body, folio }) {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -252,8 +272,7 @@ export function pageHtml({ title, body, folio }) {
   <link rel="stylesheet" href="../styles/toolbox.css">
 </head>
 <body>
-${body}
-${folio ? `<p class="folio">${escapeHtml(folio)}</p>` : ''}
+${pageBody({ body, folio })}
 </body>
 </html>
 `;

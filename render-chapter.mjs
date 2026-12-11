@@ -1,12 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { escapeHtml, readFrontMatter, renderPage } from './render-sample.mjs';
-import { listBooks } from './toc.mjs';
+import { bookMystDir, listBooks } from './toc.mjs';
 
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(scriptDir, '..');
-const mystDir = path.join(root, 'myst');
+const readerRoot = path.dirname(fileURLToPath(import.meta.url));
+const booksDir = process.env.BOOKS_ROOT
+  ? path.resolve(process.env.BOOKS_ROOT)
+  : process.env.CONTENT_ROOT
+    ? path.resolve(process.env.CONTENT_ROOT)
+    : existsSync(path.resolve('books'))
+      ? path.resolve('books')
+      : path.resolve(readerRoot, '../books');
 
 export function chapterNumber(folio) {
   return String(folio ?? '').match(/^(\d+)-/)?.[1] ?? '';
@@ -28,13 +33,15 @@ export function groupPagesByChapter(dir, entries) {
   return groups;
 }
 
-export function chapterHtml(chapter) {
-  const title = chapter.pages.find((page) => page.rawTitle)?.rawTitle || `Chapter ${chapter.chapter}`;
-  const sections = chapter.pages.map((page) => {
+export function chapterBody(chapter) {
+  return chapter.pages.map((page) => {
     const id = `p-${page.folio}`;
     const folio = page.folio ? `\n<p class="folio">${escapeHtml(page.folio)}</p>` : '';
     return `<section class="printed-page" id="${escapeHtml(id)}">\n${page.body}${folio}\n</section>`;
-  });
+  }).join('\n');
+}
+
+export function chapterDocument(title, innerHtml) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -43,19 +50,37 @@ export function chapterHtml(chapter) {
   <link rel="stylesheet" href="../styles/toolbox.css">
 </head>
 <body class="chapter">
-${sections.join('\n')}
+${innerHtml}
 </body>
 </html>
 `;
 }
 
-export function renderChapterHtml(dir, book, chapter, entries, headingIdsByPage) {
+export function chapterHtml(chapter) {
+  const title = chapter.pages.find((page) => page.rawTitle)?.rawTitle || `Chapter ${chapter.chapter}`;
+  return chapterDocument(title, chapterBody(chapter));
+}
+
+function loadChapter(dir, book, chapter, entries, headingIdsByPage) {
   const group = groupPagesByChapter(dir, entries).get(String(chapter));
   if (!group) return null;
   const pages = group.pages.map((entry) => (
     renderPage(entry.file, { headingIds: headingIdsByPage?.get(entry.page) ?? [] })
   ));
-  return chapterHtml({ book, chapter: group.chapter, pages });
+  return { book, chapter: group.chapter, pages };
+}
+
+export function renderChapter(dir, book, chapter, entries, headingIdsByPage) {
+  const data = loadChapter(dir, book, chapter, entries, headingIdsByPage);
+  if (!data) return null;
+  const title = data.pages.find((page) => page.rawTitle)?.rawTitle || `Chapter ${data.chapter}`;
+  return { title, body: chapterBody(data) };
+}
+
+export function renderChapterHtml(dir, book, chapter, entries, headingIdsByPage) {
+  const result = renderChapter(dir, book, chapter, entries, headingIdsByPage);
+  if (!result) return null;
+  return chapterDocument(result.title, result.body);
 }
 
 const invokedDirectly = process.argv[1]
@@ -63,13 +88,13 @@ const invokedDirectly = process.argv[1]
 
 if (invokedDirectly) {
   const filters = parseArgs(process.argv.slice(2));
-  const books = listBooks(mystDir);
+  const books = listBooks(booksDir);
   const names = filters.book ? [filters.book] : [...books.keys()].sort((left, right) => left.localeCompare(right));
   let found = 0;
   for (const book of names) {
     const entries = books.get(book);
     if (!entries) continue;
-    const groups = groupPagesByChapter(mystDir, entries);
+    const groups = groupPagesByChapter(bookMystDir(booksDir, book), entries);
     const chapters = filters.chapter
       ? (groups.has(filters.chapter) ? [groups.get(filters.chapter)] : [])
       : [...groups.values()].sort((left, right) => Number(left.chapter) - Number(right.chapter));
@@ -86,8 +111,8 @@ if (invokedDirectly) {
 
 function parseArgs(args) {
   if (args.length > 2) {
-    console.error('usage: node scripts/render-chapter.mjs [book] [chapter]');
-    console.error('       node scripts/render-chapter.mjs IIgs_Toolbox_1 2');
+    console.error('usage: node render-chapter.mjs [book] [chapter]');
+    console.error('       node render-chapter.mjs IIgs_Toolbox_1 2');
     process.exit(1);
   }
   let book = null;
@@ -112,5 +137,5 @@ function describeFilters({ book, chapter }) {
   if (book && chapter) return `${book} chapter ${chapter}`;
   if (book) return book;
   if (chapter) return `chapter ${chapter}`;
-  return 'the myst directory';
+  return 'the books directory';
 }

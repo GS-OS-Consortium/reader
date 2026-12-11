@@ -79,6 +79,33 @@ function buildGrid(body, parseMyst) {
   );
 }
 
+function tableCell(children, header) {
+  return {
+    type: 'tableCell',
+    header: header || undefined,
+    children,
+  };
+}
+
+function tableRow(cells, header = false) {
+  return {
+    type: 'tableRow',
+    children: cells.map((cell) => tableCell(cell, header)),
+  };
+}
+
+function numberedTableAst(body, parseMyst) {
+  const rows = gridRows(body);
+  const [head, ...rest] = rows;
+  return {
+    type: 'table',
+    children: [
+      ...(head ? [tableRow(head.map((cell) => (cell ? inlineNodes(cell, parseMyst) : [])), true)] : []),
+      ...rest.map((cells) => tableRow(cells.map((cell) => (cell ? inlineNodes(cell, parseMyst) : [])))),
+    ],
+  };
+}
+
 function errorNodes(body, parseMyst) {
   const text = String(body ?? '').trim();
   if (!text) return [];
@@ -171,8 +198,8 @@ function buildFrame(body, parseMyst) {
       if (row.kind === 'sp') {
         return recordRow([
           recordCell('stack-strut', []),
-          recordCell('stack-sp', stackPointer(), { colSpan: 2 }),
-          recordCell('stack-note', []),
+          recordCell('stack-field stack-tail', [], { colSpan: 2 }),
+          recordCell('stack-sp', stackPointer()),
         ]);
       }
       const strut = recordCell('stack-strut', []);
@@ -416,6 +443,39 @@ function buildRecord(body, parseMyst) {
 }
 
 /** @type {import('myst-common').DirectiveSpec} */
+const numberedTable = {
+  name: 'table',
+  doc: 'A numbered table. The first row is the column headings. | splits a row into cells. A rule of dashes is optional.',
+  arg: {
+    type: 'myst',
+    doc: 'The table description. The Table number is generated.',
+  },
+  options: commonDirectiveOptions('table'),
+  body: {
+    type: String,
+    required: true,
+    doc: 'The heading row, then the data rows. | splits a row into cells.',
+  },
+  run(data, _vfile, ctx) {
+    const children = [];
+    if (data.arg) {
+      children.push({
+        type: 'caption',
+        children: [{ type: 'paragraph', children: data.arg }],
+      });
+    }
+    children.push(numberedTableAst(data.body, ctx.parseMyst));
+    const container = {
+      type: 'container',
+      kind: 'table',
+      children,
+    };
+    addCommonDirectiveOptions(data, container);
+    return [container];
+  },
+};
+
+/** @type {import('myst-common').DirectiveSpec} */
 const grid = {
   name: 'grid',
   doc: 'A headerless table. Every row is data, including the first. | splits a row into cells.',
@@ -509,11 +569,17 @@ function routinePart(name, label) {
 /** @type {import('myst-common').DirectiveSpec} */
 const routine = {
   name: 'routine',
-  doc: 'A tool call. Three red rules, the call number at the left edge, and the name on the baseline.',
+  doc: 'A tool call. Three red rules, the call number at the left edge, and the name on the baseline. A continued call keeps the number and name in the source and does not draw them again.',
   arg: {
     type: String,
     required: true,
     doc: 'Call number and name, such as $0109 ADBBootInit.',
+  },
+  options: {
+    continued: {
+      type: Boolean,
+      doc: 'This page continues the call. The rules and the headline are not drawn again.',
+    },
   },
   body: {
     type: 'myst',
@@ -525,6 +591,8 @@ const routine = {
     const split = arg.search(/\s/);
     const number = split === -1 ? arg : arg.slice(0, split);
     const name = split === -1 ? '' : arg.slice(split).trim();
+    const main = frameBox('routine-main', data.body ?? []);
+    if (data.options?.continued) return [frameBox('routine continued', [main])];
     return [frameBox('routine', [
       {
         type: 'heading',
@@ -535,7 +603,7 @@ const routine = {
           styledSpan('routine-name', [{ type: 'text', value: name }]),
         ],
       },
-      frameBox('routine-main', data.body ?? []),
+      main,
     ])];
   },
 };
@@ -561,7 +629,7 @@ const cInterface = routinePart('c', 'C');
 const plugin = {
   name: 'Apple IIgs Toolbox styles',
   roles: [iigs, call],
-  directives: [grid, stack, record, routine, parameters, errors, cInterface],
+  directives: [numberedTable, grid, stack, record, routine, parameters, errors, cInterface],
 };
 
 export default plugin;
