@@ -109,10 +109,13 @@ books/
     myst/          # IIgs_Toolbox_1-p23.myst, …
     figures/       # cropped images referenced by the pages
     assets/        # page scans (IIgs_Toolbox_1-p23.png, …)
+    meta.json      # optional catalog title and publication details
     toc.json
 ```
 
 A book is listed if `myst/` has at least one `*.myst` file. MyST pages and `styles/toolbox.css` are read from disk on every request, so you can edit a page or that stylesheet and refresh the browser.
+
+The `/reader/` catalog reads `meta.json` on each request. It sorts by `title` and numeric `volume` and displays the available `author`, `publisher`, `firstPrinting` (`YYYY-MM`), `isbn`, `copyrightYear`, and `copyrightHolder`. If the file is missing, unreadable, or lacks a title, the catalog uses the directory name. URLs always use the directory name.
 
 ## Restarting after code edits
 

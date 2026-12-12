@@ -727,20 +727,54 @@ function sendStatic(res, baseDir, rel) {
   send(res, 200, readFileSync(full), type);
 }
 
+function catalogEntry(book) {
+  const file = path.join(bookDir(book), 'meta.json');
+  let meta;
+  try {
+    meta = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn(`Cannot read ${file}: ${error.message}`);
+  }
+  if (typeof meta?.title !== 'string' || !meta.title.trim()) {
+    return { book, title: book, details: [] };
+  }
+
+  const text = (value) => typeof value === 'string' ? value.trim() : '';
+  const volume = Number.isInteger(meta.volume) ? `, Volume ${meta.volume}` : '';
+  const copyright = [Number.isInteger(meta.copyrightYear) && meta.copyrightYear, text(meta.copyrightHolder)]
+    .filter(Boolean).join(' ');
+  let printing = text(meta.firstPrinting);
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(printing)) {
+    printing = new Date(`${printing}-01`).toLocaleDateString('en-US', {
+      month: 'long', year: 'numeric', timeZone: 'UTC',
+    });
+  }
+  const details = [
+    text(meta.author),
+    text(meta.publisher),
+    printing && `First printing: ${printing}`,
+    text(meta.isbn) && `ISBN ${meta.isbn.trim()}`,
+    copyright && `© ${copyright}`,
+  ].filter(Boolean);
+  return { book, title: meta.title.trim() + volume, details };
+}
+
 function catalogHtml(books) {
-  const names = [...books.keys()].sort((left, right) => left.localeCompare(right));
-  const items = names.map((book) => {
+  const catalog = [...books.keys()].map(catalogEntry)
+    .sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true }));
+  const items = catalog.map(({ book, title, details }) => {
     const entries = books.get(book);
     const firstPage = entries[0].page;
     const firstChapter = [...groupPagesByChapter(mystDirFor(book), entries).keys()]
       .sort((left, right) => Number(left) - Number(right))[0];
     const chapterLink = firstChapter
-      ? `<a href="${escapeHtml(chapterHref(book, firstChapter))}">chapter</a>`
+      ? `<a href="${escapeHtml(chapterHref(book, firstChapter))}">Read by chapter</a>`
       : '';
     return `<li>
-      <span class="catalog-book">${escapeHtml(book)}</span>
+      <span class="catalog-book">${escapeHtml(title)}</span>
+      ${details.length ? `<div class="catalog-meta">${details.map((detail) => `<span>${escapeHtml(detail)}</span>`).join('')}</div>` : ''}
       <span class="catalog-modes">
-        <a href="${escapeHtml(pageHref(book, firstPage))}">page</a>
+        <a href="${escapeHtml(pageHref(book, firstPage))}">Read by page</a>
         ${chapterLink}
       </span>
     </li>`;
