@@ -163,11 +163,11 @@ if (!existsSync(contentRoot)) {
   console.warn(`Warning: books root does not exist: ${contentRoot}`);
 }
 
-const searchApi = await import('../scripts/index/db.mjs')
+const searchApi = await import('./index/db.mjs')
   .then(async (db) => ({
     ...db,
-    ...(await import('../scripts/index/search.mjs')),
-    ...(await import('../scripts/index/embed.mjs')),
+    ...(await import('./index/search.mjs')),
+    ...(await import('./index/embed.mjs')),
   }))
   .catch((error) => {
     console.warn(`search off: ${error.message}`);
@@ -193,7 +193,7 @@ const searchIndexPath = resolveIndexPath();
 const searchDb = searchApi ? searchApi.openIndex(searchIndexPath, { create: false }) : null;
 const searchEnabled = Boolean(searchDb);
 
-const mcpApi = await import('../scripts/mcp/http.mjs').catch((error) => {
+const mcpApi = await import('./mcp/http.mjs').catch((error) => {
   console.warn(`mcp off: ${error.message}`);
   return null;
 });

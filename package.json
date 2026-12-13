@@ -7,7 +7,10 @@
     "sample": "node render-sample.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "js-yaml": "^4.3.2",
+    "sqlite-vec": "^0.1.9",
+    "zod": "^4.6.7",
     "myst-directives": "^1.8.0",
     "myst-parser": "^1.8.0",
     "myst-roles": "^1.8.0",
