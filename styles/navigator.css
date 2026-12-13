@@ -176,15 +176,22 @@ body.reader.reader-app > .shell {
   padding: 0.35rem 0.55rem;
   border: 1px solid #222;
   background: #fff;
-  color: inherit;
+  color: #1a1a1a;
+  color-scheme: light;
   font: inherit;
+}
+
+.search-form input[type="search"]::placeholder {
+  color: #666;
+  opacity: 1;
 }
 
 .search-form button[type="submit"] {
   padding: 0.35rem 0.7rem;
   border: 1px solid #222;
   background: #fff;
-  color: inherit;
+  color: #1a1a1a;
+  color-scheme: light;
   font: inherit;
   cursor: pointer;
 }
@@ -205,6 +212,7 @@ body.reader.reader-app > .shell {
 .search-hits {
   border: 1px solid #222;
   background: #fff;
+  color: #1a1a1a;
 }
 
 .search-hits li,
@@ -266,6 +274,8 @@ body.reader.reader-app > .shell {
   padding: 0.75rem 0.75rem 1rem;
   border: 1px solid #222;
   background: #fff;
+  color: #1a1a1a;
+  color-scheme: light;
   overflow: auto;
 }
 
