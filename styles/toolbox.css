@@ -440,7 +440,7 @@ table.record {
   width: 100%;
   max-width: 100%;
   margin: 0.65rem 0 1rem;
-  table-layout: fixed;
+  table-layout: auto;
   line-height: 1.25;
   border-collapse: collapse;
 }
@@ -462,26 +462,22 @@ table.record .record-offset {
 table.record .record-field {
   position: relative;
   box-sizing: border-box;
-  width: 8.5rem;
+  /* Shrink-to-fit so leftover table width stays on the note, not the box. */
+  width: 1%;
+  min-width: 8.5rem;
   height: 1.55em;
   border: 1px solid #222;
   text-align: center;
   white-space: nowrap;
-  padding: 0.1em 0.45em;
+  padding: 0.1em 1.5rem;
   background-size: 1.5rem 100%, 1.5rem 100%;
   background-position: left top, right top;
   background-repeat: no-repeat;
 }
 
 table.record .record-field em {
-  /* The name sits in the open center. A long name covers the inner end of a stub. */
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
+  /* In flow so a long name widens the box instead of covering its borders.
+     White padding still covers the inner end of a stub. */
   background: #fff;
   padding: 0 0.35em;
 }

@@ -163,6 +163,48 @@ if (!existsSync(contentRoot)) {
   console.warn(`Warning: books root does not exist: ${contentRoot}`);
 }
 
+const searchApi = await import('../scripts/index/db.mjs')
+  .then(async (db) => ({
+    ...db,
+    ...(await import('../scripts/index/search.mjs')),
+    ...(await import('../scripts/index/embed.mjs')),
+  }))
+  .catch((error) => {
+    console.warn(`search off: ${error.message}`);
+    return null;
+  });
+
+function resolveIndexPath() {
+  const fromConfig = config?.data.index ?? config?.data.searchIndex;
+  const fromEnv = process.env.READER_INDEX || process.env.INDEX;
+  if (explicitConfig && fromConfig) {
+    return path.resolve(config.dir, String(fromConfig));
+  }
+  if (fromEnv) {
+    return path.isAbsolute(fromEnv) ? fromEnv : path.resolve(fromEnv);
+  }
+  if (fromConfig) {
+    return path.resolve(config.dir, String(fromConfig));
+  }
+  return path.join(path.dirname(contentRoot), 'index', 'manuals.sqlite');
+}
+
+const searchIndexPath = resolveIndexPath();
+const searchDb = searchApi ? searchApi.openIndex(searchIndexPath, { create: false }) : null;
+const searchEnabled = Boolean(searchDb);
+
+const mcpApi = await import('../scripts/mcp/http.mjs').catch((error) => {
+  console.warn(`mcp off: ${error.message}`);
+  return null;
+});
+const mcpHandle = mcpApi
+  ? mcpApi.createMcpHandler({
+      booksRoot: contentRoot,
+      searchDb,
+      searchApi,
+    })
+  : null;
+
 function isSafeBook(book) {
   return Boolean(book) && !book.includes('/') && !book.includes('\\') && !book.includes('..') && book !== '.';
 }
@@ -443,6 +485,8 @@ function navigatorHtml({
         </svg>
       </button>`;
   const tocBackdrop = toc.length === 0 ? '' : '<div class="toc-backdrop"></div>';
+  const findButton = searchEnabled ? searchButtonHtml() : '';
+  const findDialog = searchEnabled ? `${searchDialogHtml()}${searchClientScript()}` : '';
   const scanButton = scan === '' ? '' : `
           <button type="button" class="scan" aria-haspopup="dialog" aria-controls="scan" aria-label="Show the original scan">
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
@@ -623,7 +667,7 @@ function navigatorHtml({
         <p class="here-text">
           ${folioHtml}
           <span class="title">${escapeHtml(heading)}</span>
-        </p>${scanButton}
+        </p>${findButton}${scanButton}
       </div>
       <div class="step next">
         ${nextHtml}
@@ -635,6 +679,7 @@ function navigatorHtml({
   </main>
 </div>
 ${scanDialog}
+${findDialog}
 <script>
   const bar = document.querySelector('.bar');
   function syncBarHeight() {
@@ -696,6 +741,210 @@ function send(res, status, body, type, extra = {}) {
 
 function sendText(res, status, message) {
   send(res, status, message, 'text/plain; charset=utf-8');
+}
+
+function sendJson(res, status, data) {
+  send(res, status, `${JSON.stringify(data)}\n`, 'application/json; charset=utf-8');
+}
+
+function wantsJson(req, url) {
+  if (url.searchParams.get('format') === 'json') return true;
+  const accept = String(req.headers.accept ?? '');
+  return accept.includes('application/json') && !accept.includes('text/html');
+}
+
+function searchLimit(url) {
+  const n = Number(url.searchParams.get('limit'));
+  if (!Number.isInteger(n) || n < 1) return 8;
+  return Math.min(n, 20);
+}
+
+function searchHref(hit) {
+  return pageHref(hit.book, hit.page);
+}
+
+function searchFormHtml(query = '') {
+  return `<form class="search-form" action="/reader/search" method="get" role="search">
+    <label>
+      <span class="visually-hidden">Search the manuals</span>
+      <input type="search" name="q" value="${escapeHtml(query)}" placeholder="Search the manuals" autocomplete="off">
+    </label>
+    <button type="submit">Search</button>
+  </form>
+  <ul class="search-hits" hidden></ul>`;
+}
+
+function searchHitTitle(hit) {
+  return String(hit.heading || hit.folio || `Page ${hit.page}`).trim();
+}
+
+function searchHitsHtml(hits) {
+  if (!hits.length) return '<p class="search-empty">No pages matched.</p>';
+  return `<ul class="search-results">${hits.map((hit) => {
+    const meta = [hit.book, hit.folio].filter(Boolean).join(' · ');
+    const snippet = hit.snippet ? `<p class="search-hit-snippet">${escapeHtml(hit.snippet)}</p>` : '';
+    return `<li>
+      <a href="${escapeHtml(hit.href)}">${escapeHtml(searchHitTitle(hit))}</a>
+      ${meta ? `<div class="search-hit-meta">${escapeHtml(meta)}</div>` : ''}
+      ${snippet}
+    </li>`;
+  }).join('')}</ul>`;
+}
+
+function searchPageHtml({ query, mode, hits }) {
+  const status = query
+    ? `<p class="search-status">${hits.length} ${hits.length === 1 ? 'page' : 'pages'}${mode ? ` · ${escapeHtml(mode)}` : ''}</p>`
+    : '<p class="search-status">Type a query to search the manuals.</p>';
+  return documentShell({
+    title: query ? `Search · ${query}` : 'Search',
+    body: `<main id="main" class="catalog search-page">
+  <p class="catalog-nav"><a href="/reader/">Books</a></p>
+  <h1>Search</h1>
+  ${searchFormHtml(query)}
+  ${status}
+  ${query ? searchHitsHtml(hits) : ''}
+</main>
+${searchClientScript()}`,
+  });
+}
+
+function searchClientScript() {
+  return `<script>
+  function bindSearchForm(form) {
+    const hits = form.parentElement.querySelector('.search-hits');
+    if (!hits) return;
+    const field = form.querySelector('[name="q"]');
+    if (!field) return;
+    let timer = 0;
+    async function run() {
+      const q = field.value.trim();
+      if (q.length < 2) {
+        hits.hidden = true;
+        hits.replaceChildren();
+        return;
+      }
+      const url = '/reader/search?format=json&q=' + encodeURIComponent(q);
+      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (!res.ok) {
+        hits.hidden = true;
+        return;
+      }
+      const data = await res.json();
+      hits.replaceChildren();
+      for (const hit of data.hits ?? []) {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = hit.href;
+        a.textContent = hit.heading || hit.folio || ('Page ' + hit.page);
+        li.append(a);
+        const meta = [hit.book, hit.folio].filter(Boolean).join(' · ');
+        if (meta) {
+          const div = document.createElement('div');
+          div.className = 'search-hit-meta';
+          div.textContent = meta;
+          li.append(div);
+        }
+        if (hit.snippet) {
+          const p = document.createElement('p');
+          p.className = 'search-hit-snippet';
+          p.textContent = hit.snippet;
+          li.append(p);
+        }
+        hits.append(li);
+      }
+      hits.hidden = hits.children.length === 0;
+    }
+    field.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(run, 250);
+    });
+  }
+  for (const form of document.querySelectorAll('.search-form')) bindSearchForm(form);
+</script>`;
+}
+
+function searchButtonHtml() {
+  return `
+          <button type="button" class="find" aria-haspopup="dialog" aria-controls="find" aria-label="Search the manuals">
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <circle cx="6.6" cy="6.6" r="4.1" fill="none" stroke="currentColor" stroke-width="1.3"/>
+              <path d="M9.8 9.8 13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+            </svg>
+          </button>`;
+}
+
+function searchDialogHtml() {
+  return `
+<dialog class="find-modal" id="find">
+  <form method="dialog">
+    <button class="scan-close" aria-label="Close search">×</button>
+  </form>
+  ${searchFormHtml()}
+</dialog>
+<script>
+  const findDialog = document.querySelector('.find-modal');
+  const findButton = document.querySelector('.find');
+  if (findDialog && findButton) {
+    findButton.addEventListener('click', () => {
+      findDialog.showModal();
+      findDialog.querySelector('[name="q"]')?.focus();
+    });
+    findDialog.addEventListener('click', (event) => {
+      if (event.target === findDialog) findDialog.close();
+    });
+  }
+</script>`;
+}
+
+async function sendSearch(req, url, res) {
+  if (!searchDb || !searchApi) {
+    sendText(res, 404, 'Search is not available.');
+    return;
+  }
+  const query = String(url.searchParams.get('q') ?? '').trim();
+  const json = wantsJson(req, url);
+  if (!query) {
+    if (json) {
+      sendJson(res, 400, { error: 'Missing q' });
+      return;
+    }
+    sendHtml(res, 200, searchPageHtml({ query: '', mode: '', hits: [] }));
+    return;
+  }
+  const collections = url.searchParams.get('collections') || url.searchParams.get('book') || '';
+  const diagnostics = ['1', 'true'].includes(String(url.searchParams.get('diagnostics') ?? url.searchParams.get('explain') ?? '').toLowerCase());
+  const hybrid = searchApi.vecTableExists(searchDb) && await searchApi.ollamaAvailable();
+  const options = {
+    query,
+    collections,
+    limit: searchLimit(url),
+    embed: hybrid ? undefined : false,
+  };
+  let payload;
+  if (diagnostics && searchApi.searchDetailed) {
+    const detailed = await searchApi.searchDetailed(searchDb, options);
+    payload = {
+      query,
+      mode: detailed.mode,
+      hits: detailed.hits.map((hit) => ({ ...hit, href: searchHref(hit) })),
+      keyword_hits: detailed.keyword_hits.map((hit) => ({ ...hit, href: searchHref(hit) })),
+      vector_hits: detailed.vector_hits
+        ? detailed.vector_hits.map((hit) => ({ ...hit, href: searchHref(hit) }))
+        : null,
+    };
+  } else {
+    const hits = await searchApi.search(searchDb, options);
+    payload = {
+      query,
+      mode: hybrid ? 'hybrid' : 'fts',
+      hits: hits.map((hit) => ({ ...hit, href: searchHref(hit) })),
+    };
+  }
+  if (json) {
+    sendJson(res, 200, payload);
+    return;
+  }
+  sendHtml(res, 200, searchPageHtml(payload));
 }
 
 function sendHtml(res, status, html, extra) {
@@ -779,10 +1028,14 @@ function catalogHtml(books) {
       </span>
     </li>`;
   }).join('');
+  const search = searchEnabled
+    ? `${searchFormHtml()}${searchClientScript()}`
+    : '';
   return documentShell({
     title: 'Books',
     body: `<main id="main" class="catalog">
   <h1>Books</h1>
+  ${search}
   <ul>${items}</ul>
 </main>`,
   });
@@ -1114,6 +1367,32 @@ function handle(req, res) {
 
 const server = createServer((req, res) => {
   try {
+    const url = new URL(req.url ?? '/', `http://${host}`);
+    let pathName;
+    try {
+      pathName = decodeURIComponent(url.pathname);
+    } catch {
+      sendText(res, 400, 'Bad request.');
+      return;
+    }
+    if (pathName === '/reader/mcp') {
+      if (!mcpHandle) {
+        sendText(res, 404, 'MCP is not available.');
+        return;
+      }
+      mcpHandle(req, res).catch((error) => {
+        console.error(error);
+        if (!res.headersSent) sendText(res, 500, 'MCP failed.');
+      });
+      return;
+    }
+    if (pathName === '/reader/search') {
+      sendSearch(req, url, res).catch((error) => {
+        console.error(error);
+        if (!res.headersSent) sendText(res, 500, 'Search failed.');
+      });
+      return;
+    }
     handle(req, res);
   } catch (error) {
     console.error(error);
@@ -1125,4 +1404,8 @@ const server = createServer((req, res) => {
 server.listen(port, host, () => {
   console.log(`viewer http://${host}:${port}/reader/`);
   console.log(`books ${contentRoot}`);
+  if (searchEnabled) console.log(`search ${searchIndexPath}`);
+  else console.log('search off');
+  if (mcpHandle) console.log(`mcp http://${host}:${port}/reader/mcp`);
+  else console.log('mcp off');
 });
