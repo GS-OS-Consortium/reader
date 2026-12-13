@@ -57,6 +57,24 @@ function inlineNodes(source, parseMyst) {
   return blocks.length ? blocks : [{ type: 'text', value: text }];
 }
 
+function buildPseudocode(body, parseMyst) {
+  const lines = String(body ?? '').replace(/\r\n/g, '\n').split('\n');
+  while (lines.length && lines[0] === '') lines.shift();
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  return frameBox(
+    'pseudocode',
+    lines.map((line) => {
+      const indent = line.match(/^\s*/)[0];
+      const rest = line.slice(indent.length);
+      const children = [];
+      if (indent) children.push({ type: 'text', value: indent });
+      // A line with two $hex constants is otherwise parsed as math.
+      if (rest) children.push(...inlineNodes(rest.replace(/\$/g, '\\$'), parseMyst));
+      return frameBox('pseudocode-line', children);
+    }),
+  );
+}
+
 function gridRows(body) {
   const rows = [];
   for (const raw of String(body ?? '').split(/\r?\n/)) {
@@ -79,29 +97,69 @@ function buildGrid(rows, parseMyst) {
   );
 }
 
-function tableCell(children, header) {
-  return {
+function tableCell(children, header, properties) {
+  const cell = {
     type: 'tableCell',
     header: header || undefined,
     children,
   };
+  if (properties && Object.keys(properties).length) {
+    cell.data = { hProperties: properties };
+  }
+  return cell;
 }
 
 function tableRow(cells, header = false) {
   return {
     type: 'tableRow',
-    children: cells.map((cell) => tableCell(cell, header)),
+    children: cells.map((cell) => {
+      if (cell && typeof cell === 'object' && !Array.isArray(cell) && 'children' in cell) {
+        return tableCell(cell.children, header, cell.properties);
+      }
+      return tableCell(cell, header);
+    }),
   };
 }
 
 function numberedTableAst(body, parseMyst) {
   const rows = gridRows(body);
   const [head, ...rest] = rows;
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+  const parseCells = (cells) => cells.map((cell) => (cell ? inlineNodes(cell, parseMyst) : []));
+  const isSection = (cells) => cells.length > 0 && cells[0] && cells.slice(1).every((cell) => !cell);
+  const sectionClass = (text) => {
+    const label = String(text).replace(/^\*|\*$/g, '').trim();
+    if (/^Note\b/i.test(label)) return 'table-note';
+    if (/depends on\s*$/i.test(label)) return 'table-section';
+    return 'table-prose';
+  };
+
+  const headRow = head
+    ? tableRow(
+      parseCells(head).map((children, index) => {
+        if (index === 0 && head.length < width) {
+          return { children, properties: { colSpan: width - head.length + 1 } };
+        }
+        return { children };
+      }),
+      true,
+    )
+    : null;
+
   return {
     type: 'table',
     children: [
-      ...(head ? [tableRow(head.map((cell) => (cell ? inlineNodes(cell, parseMyst) : [])), true)] : []),
-      ...rest.map((cells) => tableRow(cells.map((cell) => (cell ? inlineNodes(cell, parseMyst) : [])))),
+      ...(headRow ? [headRow] : []),
+      ...rest.map((cells) => {
+        const parsed = parseCells(cells);
+        if (isSection(cells)) {
+          return tableRow([{
+            children: parsed[0],
+            properties: { colSpan: width, className: [sectionClass(cells[0])] },
+          }]);
+        }
+        return tableRow(parsed);
+      }),
     ],
   };
 }
@@ -633,10 +691,24 @@ const errors = {
 };
 const cInterface = routinePart('c', 'C');
 
+/** @type {import('myst-common').DirectiveSpec} */
+const pseudocode = {
+  name: 'pseudocode',
+  doc: 'Indented algorithm text in the text face. Line breaks and leading spaces are kept. Inline markup is parsed.',
+  body: {
+    type: String,
+    required: true,
+    doc: 'The algorithm, one source line per printed line. Leading spaces are the indent. *emphasis* and {call} work.',
+  },
+  run(data, _vfile, ctx) {
+    return [buildPseudocode(data.body, ctx.parseMyst)];
+  },
+};
+
 const plugin = {
   name: 'Apple IIgs Toolbox styles',
   roles: [iigs, call],
-  directives: [numberedTable, grid, stack, record, routine, parameters, errors, cInterface],
+  directives: [numberedTable, grid, stack, record, routine, parameters, errors, cInterface, pseudocode],
 };
 
 export default plugin;

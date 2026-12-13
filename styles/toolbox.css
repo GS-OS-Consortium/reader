@@ -248,6 +248,19 @@ h2.routine-head::before {
   line-height: 1.05;
 }
 
+/* Nested algorithm text: Garamond, kept line breaks, kept indent, italics allowed. */
+:where(body:not(.reader)) .pseudocode,
+.page .pseudocode {
+  margin: 0.65rem 0 1rem;
+  line-height: 1.25;
+}
+
+:where(body:not(.reader)) .pseudocode-line,
+.page .pseudocode-line {
+  white-space: pre-wrap;
+  min-height: 1.2em;
+}
+
 :where(body:not(.reader)) ul,
 .page ul {
   list-style: none;
@@ -551,6 +564,29 @@ figure.numbered .caption-number {
   padding: 0.2em 0.9em 0.15em 0;
   font-weight: 700;
   text-align: left;
+}
+
+:where(body:not(.reader), .page) td.table-section {
+  font-weight: 700;
+  padding-top: 0.65em;
+}
+
+:where(body:not(.reader), .page) td.table-note,
+:where(body:not(.reader), .page) td.table-prose {
+  font-weight: 400;
+  padding-top: 0.65em;
+}
+
+:where(body:not(.reader), .page) td.table-note > em:first-child {
+  font-weight: 700;
+  font-style: italic;
+}
+
+:where(body:not(.reader), .page) td.table-note > em:first-child::before {
+  content: "\25C6\00a0";
+  font-family: var(--dingbat);
+  font-style: normal;
+  font-weight: 400;
 }
 
 body:not(.reader) .folio,
