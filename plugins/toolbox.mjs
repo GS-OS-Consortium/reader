@@ -240,6 +240,8 @@ const recordSizes = {
   long: { span: 4, label: 'Long' },
   'three bytes': { span: 3, label: 'Three bytes' },
   'four words': { span: 8, label: 'Four words' },
+  // Uncounted remainder. Follow with "..." so the box is one row, then a gap.
+  bytes: { span: 1, label: 'Bytes' },
 };
 
 // The note column is what remains of the 46rem page after the offset and field columns.
@@ -526,7 +528,7 @@ const record = {
   body: {
     type: String,
     required: true,
-    doc: 'A YAML list. Each field is [offset, size, name, description]. Size is byte, word, long, three bytes, or four words. An entry "..." is the omitted middle.',
+    doc: 'A YAML list. Each field is [offset, size, name, description]. Size is byte, word, long, three bytes, four words, or bytes (variable-length; follow with "..."). An entry "..." is the omitted middle.',
   },
   run(data, _vfile, ctx) {
     let diagram;
