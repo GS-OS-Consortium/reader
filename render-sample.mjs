@@ -42,19 +42,6 @@ function captionKinds(source) {
   return kinds;
 }
 
-function readPageRecord(filePath) {
-  const source = readFileSync(filePath, 'utf8');
-  const frontMatter = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-  const folio = frontMatter.match(/^folio:\s*"?([^"\n]+)"?/m)?.[1]?.trim() ?? '';
-  const pdf = Number(frontMatter.match(/^pdf_page:\s*(\d+)/m)?.[1]);
-  const body = source.replace(/^---\n[\s\S]*?\n---\n?/, '');
-  return {
-    pdf: Number.isInteger(pdf) ? pdf : null,
-    chapter: chapterFromFolio(folio),
-    kinds: captionKinds(body),
-  };
-}
-
 function chapterFromFolio(folio) {
   const numbered = folio.match(/^(\d+)-/);
   if (numbered) return numbered[1];
@@ -62,29 +49,47 @@ function chapterFromFolio(folio) {
   return '';
 }
 
-function captionNumbers(filePath, bodySource) {
+function chapterFromBanner(source) {
+  return source.match(/^:class:\s*chapter-banner\s+Chapter\s+(\d+)\b/im)?.[1] ?? '';
+}
+
+function captionNumbers(filePath, bodySource, folio, pdf) {
+  const kinds = captionKinds(bodySource);
+  if (!kinds.length || !Number.isInteger(pdf)) return [];
   const base = path.basename(filePath);
   const match = base.match(/^(?:(.*)-)?p\d+\.myst$/);
-  const current = readPageRecord(filePath);
-  if (!match || !current.chapter || !Number.isInteger(current.pdf)) return [];
+  const continuous = /^\d+$/.test(folio);
+  let chapter = continuous ? chapterFromBanner(bodySource) : chapterFromFolio(folio);
+  if (!match || (!chapter && !continuous)) return [];
   const bookPrefix = match[1] ?? '';
-  const pages = readdirSync(path.dirname(filePath))
-    .filter((name) => {
-      const m = name.match(/^(?:(.*)-)?p\d+\.myst$/);
-      return m && (m[1] ?? '') === bookPrefix;
-    })
-    .map((name) => readPageRecord(path.join(path.dirname(filePath), name)))
-    .filter((page) => page.chapter === current.chapter && Number.isInteger(page.pdf))
-    .sort((left, right) => left.pdf - right.pdf);
-  const seen = { table: 0, figure: 0 };
-  for (const page of pages) {
-    if (page.pdf >= current.pdf) break;
-    for (const kind of page.kinds) seen[kind] += 1;
+  const dir = path.dirname(filePath);
+  const pages = [];
+  for (const name of readdirSync(dir)) {
+    const m = name.match(/^(?:(.*)-)?p(\d+)\.myst$/);
+    if (m && (m[1] ?? '') === bookPrefix && Number(m[2]) < pdf) {
+      pages.push({ name, page: Number(m[2]) });
+    }
   }
+  // Walk backwards so continuous folios stop at the nearest chapter banner.
+  pages.sort((left, right) => right.page - left.page);
+  const seen = { table: 0, figure: 0 };
+  for (const { name } of pages) {
+    if (continuous && chapter) break;
+    const source = readFileSync(path.join(dir, name), 'utf8');
+    const previous = readFrontMatter(source);
+    if (continuous) {
+      chapter = chapterFromBanner(source);
+      if (!/^\d+$/.test(previous.folio)) continue;
+    } else if (chapterFromFolio(previous.folio) !== chapter) {
+      continue;
+    }
+    for (const kind of captionKinds(source)) seen[kind] += 1;
+  }
+  if (!chapter) return [];
   const label = { table: 'Table', figure: 'Figure' };
-  return captionKinds(bodySource).map((kind) => {
+  return kinds.map((kind) => {
     seen[kind] += 1;
-    return `${label[kind]} ${current.chapter}-${seen[kind]}`;
+    return `${label[kind]} ${chapter}-${seen[kind]}`;
   });
 }
 
@@ -248,7 +253,7 @@ export function renderPage(inputPath, { headingIds } = {}) {
     /(<div class="chapter-banner">[\s\S]*?<\/div>\s*<h1\b[^>]*>[\s\S]*?<\/h1>)/,
     '<div class="chapter-open">$1</div>',
   );
-  body = addCaptionNumbers(body, captionNumbers(inputPath, bodySource));
+  body = addCaptionNumbers(body, captionNumbers(inputPath, bodySource, folio, pdf));
   return {
     title: rawTitle || 'Page',
     rawTitle,
