@@ -17,15 +17,55 @@ export function chapterNumber(folio) {
   return String(folio ?? '').match(/^(\d+)-/)?.[1] ?? '';
 }
 
+export function chapterFromBanner(source) {
+  const banner = String(source ?? '').match(/^:class:\s*chapter-banner\s+(.+)$/im)?.[1]?.trim() ?? '';
+  if (!banner) return '';
+  const numbered = banner.match(/^Chapter\s+(\d+)\b/i);
+  if (numbered) return numbered[1];
+  const appendix = banner.match(/^Appendix\s+([A-Z])\b/i);
+  if (appendix) return appendix[1].toUpperCase();
+  return banner;
+}
+
+export function chapterHeadingLabel(chapter) {
+  const key = String(chapter ?? '');
+  if (/^\d+$/.test(key)) return `Chapter ${key}`;
+  if (/^[A-Z]$/i.test(key)) return `Appendix ${key}`;
+  return key;
+}
+
+function addChapterPage(groups, chapter, page) {
+  if (!groups.has(chapter)) groups.set(chapter, { chapter, pages: [] });
+  groups.get(chapter).pages.push(page);
+}
+
 export function groupPagesByChapter(dir, entries) {
   const groups = new Map();
+  const pages = [];
   for (const entry of entries) {
     const file = path.join(dir, entry.name);
-    const { folio } = readFrontMatter(readFileSync(file, 'utf8'));
-    const chapter = chapterNumber(folio);
-    if (!chapter) continue;
-    if (!groups.has(chapter)) groups.set(chapter, { chapter, pages: [] });
-    groups.get(chapter).pages.push({ ...entry, file, folio });
+    const source = readFileSync(file, 'utf8');
+    const { folio } = readFrontMatter(source);
+    pages.push({
+      ...entry,
+      file,
+      folio,
+      fromFolio: chapterNumber(folio),
+      fromBanner: chapterFromBanner(source),
+    });
+  }
+  if (pages.some((page) => page.fromFolio)) {
+    for (const page of pages) {
+      if (!page.fromFolio) continue;
+      addChapterPage(groups, page.fromFolio, page);
+    }
+  } else {
+    let current = '';
+    for (const page of pages) {
+      if (page.fromBanner) current = page.fromBanner;
+      if (!current) continue;
+      addChapterPage(groups, current, page);
+    }
   }
   for (const group of groups.values()) {
     group.pages.sort((left, right) => left.page - right.page);

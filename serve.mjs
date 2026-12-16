@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { escapeHtml, pageBody, pageHtml, readFrontMatter, renderPage } from './render-sample.mjs';
 import { bookMystDir, listBooks, outlineBook, tocHeadingIdsByPage } from './toc.mjs';
-import { chapterDocument, chapterNumber, groupPagesByChapter, renderChapter } from './render-chapter.mjs';
+import { chapterDocument, chapterHeadingLabel, groupPagesByChapter, renderChapter } from './render-chapter.mjs';
 
 const readerRoot = path.dirname(fileURLToPath(import.meta.url));
 
@@ -209,6 +209,10 @@ function isSafeBook(book) {
   return Boolean(book) && !book.includes('/') && !book.includes('\\') && !book.includes('..') && book !== '.';
 }
 
+function isSafeChapter(chapter) {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(chapter);
+}
+
 function bookDir(book) {
   return path.join(contentRoot, book);
 }
@@ -304,7 +308,7 @@ function pageHref(book, page) {
 }
 
 function chapterHref(book, chapter, id) {
-  const href = `/reader/${encodeURIComponent(book)}/chapter/${chapter}`;
+  const href = `/reader/${encodeURIComponent(book)}/chapter/${encodeURIComponent(chapter)}`;
   return id ? `${href}#${id}` : href;
 }
 
@@ -1014,8 +1018,8 @@ function catalogHtml(books) {
   const items = catalog.map(({ book, title, details }) => {
     const entries = books.get(book);
     const firstPage = entries[0].page;
-    const firstChapter = [...groupPagesByChapter(mystDirFor(book), entries).keys()]
-      .sort((left, right) => Number(left) - Number(right))[0];
+    const chapterKeys = [...groupPagesByChapter(mystDirFor(book), entries).keys()];
+    const firstChapter = chapterKeys.find((key) => /^\d+$/.test(key)) ?? chapterKeys[0];
     const chapterLink = firstChapter
       ? `<a href="${escapeHtml(chapterHref(book, firstChapter))}">Read by chapter</a>`
       : '';
@@ -1130,12 +1134,11 @@ function sendNavigator(book, page, req, url, res) {
 }
 
 function pageIndex(book, entries) {
-  const dir = mystDirFor(book);
   const chapterOfPage = new Map();
-  for (const entry of entries) {
-    const meta = headingOf(path.join(dir, entry.name));
-    const chapter = chapterNumber(meta.folio);
-    if (chapter) chapterOfPage.set(entry.page, chapter);
+  for (const group of groupPagesByChapter(mystDirFor(book), entries).values()) {
+    for (const page of group.pages) {
+      chapterOfPage.set(page.page, group.chapter);
+    }
   }
   return chapterOfPage;
 }
@@ -1184,8 +1187,8 @@ function sendChapterNavigator(book, chapter, req, url, res) {
   const tocChapter = toc.find((node) => chapterOfPage.get(Number(node.page)) === String(chapter));
   const heading = tocChapter?.title
     || headingOf(path.join(dir, group.pages[0].name)).title
-    || `Chapter ${chapter}`;
-  const label = String(tocChapter?.label ?? '').trim() || `Chapter ${chapter}`;
+    || chapterHeadingLabel(chapter);
+  const label = String(tocChapter?.label ?? '').trim() || chapterHeadingLabel(chapter);
   const firstPage = group.pages[0].page;
   let chapterContent;
   try {
@@ -1216,9 +1219,9 @@ function sendChapterNavigator(book, chapter, req, url, res) {
     heading,
     kickerHtml: `<span class="folio">${escapeHtml(label)}</span>`,
     prevHref: prev === null ? null : chapterHref(book, prev),
-    prevLabel: prev === null ? '' : `← Chapter ${prev}`,
+    prevLabel: prev === null ? '' : `← ${chapterHeadingLabel(prev)}`,
     nextHref: next === null ? null : chapterHref(book, next),
-    nextLabel: next === null ? '' : `Chapter ${next} →`,
+    nextLabel: next === null ? '' : `${chapterHeadingLabel(next)} →`,
     hashSync: true,
   }));
 }
@@ -1323,8 +1326,8 @@ function handle(req, res) {
     sendNavigator(readerMatch[1], Number(readerMatch[2]), req, url, res);
     return;
   }
-  const chapterReaderMatch = pathName.match(/^\/reader\/([^/]+)\/chapter\/(\d+)$/);
-  if (chapterReaderMatch && isSafeBook(chapterReaderMatch[1])) {
+  const chapterReaderMatch = pathName.match(/^\/reader\/([^/]+)\/chapter\/([^/]+)$/);
+  if (chapterReaderMatch && isSafeBook(chapterReaderMatch[1]) && isSafeChapter(chapterReaderMatch[2])) {
     sendChapterNavigator(chapterReaderMatch[1], chapterReaderMatch[2], req, url, res);
     return;
   }
