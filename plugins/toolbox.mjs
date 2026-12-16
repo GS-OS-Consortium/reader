@@ -292,12 +292,25 @@ function buildFrame(body, parseMyst) {
   };
 }
 
+const namedByteCounts = {
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  eight: 8,
+  ten: 10,
+};
+
 const recordSizes = {
   byte: { span: 1, label: 'Byte' },
   word: { span: 2, label: 'Word' },
   long: { span: 4, label: 'Long' },
   'three bytes': { span: 3, label: 'Three bytes' },
   'four words': { span: 8, label: 'Four words' },
+  rectangle: { span: 8, label: 'Rectangle', compact: true },
+  point: { span: 4, label: 'Point' },
+  keyrecord: { span: 14, label: 'KeyRecord', compact: true },
+  'pascal string': { span: 1, label: 'Pascal string' },
   // Uncounted remainder. Follow with "..." so the box is one row, then a gap.
   bytes: { span: 1, label: 'Bytes' },
 };
@@ -313,9 +326,32 @@ const noteCapRem = 1.05;
 
 function recordSize(size) {
   if (typeof size === 'number' && Number.isInteger(size) && size > 0) return { span: size, label: '' };
-  const key = String(size ?? '').trim().toLowerCase();
+  const raw = String(size ?? '').trim();
+  const key = raw.toLowerCase();
   if (/^\d+$/.test(key)) return { span: Number(key), label: '' };
-  return recordSizes[key] ?? null;
+  if (recordSizes[key]) return { ...recordSizes[key] };
+
+  let match = key.match(/^block,\s*\$([0-9a-f]+)\s+bytes?$/);
+  if (match) {
+    const span = Number.parseInt(match[1], 16);
+    return span > 0 ? { span, label: raw } : null;
+  }
+  match = key.match(/^block,\s*(\d+)\s+bytes?$/);
+  if (match) {
+    const span = Number(match[1]);
+    return span > 0 ? { span, label: raw } : null;
+  }
+  match = key.match(/^(three|four|five|six|eight|ten|\d+)\s+bytes?$/);
+  if (match) {
+    const span = namedByteCounts[match[1]] ?? Number(match[1]);
+    return span > 0 ? { span, label: raw } : null;
+  }
+  match = key.match(/^(three|four|five|six|eight|\d+)\s+words?$/);
+  if (match) {
+    const words = namedByteCounts[match[1]] ?? Number(match[1]);
+    return words > 0 ? { span: words * 2, label: raw } : null;
+  }
+  return null;
 }
 
 function parseRecordBody(body) {
@@ -337,7 +373,10 @@ function parseRecordBody(body) {
 }
 
 function offsetInfo(offset) {
-  const match = String(offset).trim().match(/^(\$?)([0-9A-Fa-f]+)$/);
+  const text = String(offset).trim();
+  // Printed "$xx" is a variable offset, not hex 0xXX.
+  if (/^\$?xx$/i.test(text)) return null;
+  const match = text.match(/^(\$?)([0-9A-Fa-f]+)$/);
   if (!match) return null;
   return { dollar: match[1] === '$', width: match[2].length, value: Number.parseInt(match[2], 16) };
 }
@@ -357,9 +396,64 @@ function expandRecord(entries) {
       continue;
     }
     const next = entries[index + 1];
-    const draw = next?.gap ? 1 : entry.span;
     const info = offsetInfo(entry.offset);
     const noted = entry.name.trim() !== '' || entry.description.trim() !== '';
+    const pushFill = (from) => {
+      if (from == null || next?.gap || !info || !next || next.gap) return;
+      const nextInfo = offsetInfo(next.offset);
+      if (!nextInfo) return;
+      for (let value = from; value < nextInfo.value; value += 1) {
+        rows.push({ kind: 'byte', lead: true, offset: formatOffset(info, value, false), name: '', note: null, span: 1 });
+      }
+    };
+    // Rectangle and KeyRecord: two rows with dotted vertical sides.
+    if (entry.compact && entry.span > 2) {
+      const offset0 = info ? formatOffset(info, info.value, true) : entry.offset;
+      rows.push({
+        kind: 'byte',
+        lead: true,
+        offset: offset0,
+        name: entry.name,
+        note: noted ? entry : null,
+        span: 2,
+        compact: true,
+      });
+      rows.push({
+        kind: 'byte',
+        lead: false,
+        offset: '...',
+        name: entry.name,
+        note: null,
+        span: 2,
+        compact: true,
+      });
+      if (next?.gap) index += 1;
+      pushFill(info ? info.value + entry.span : null);
+      continue;
+    }
+    // A large field followed by "..." is two rows: first offset, then a vertical ellipsis.
+    if (next?.gap && entry.span > 1) {
+      const offset0 = info ? formatOffset(info, info.value, true) : entry.offset;
+      rows.push({
+        kind: 'byte',
+        lead: true,
+        offset: offset0,
+        name: entry.name,
+        note: noted ? entry : null,
+        span: 2,
+      });
+      rows.push({
+        kind: 'byte',
+        lead: false,
+        offset: '...',
+        name: entry.name,
+        note: null,
+        span: 2,
+      });
+      index += 1;
+      continue;
+    }
+    const draw = next?.gap ? 1 : entry.span;
     for (let byte = 0; byte < draw; byte += 1) {
       rows.push({
         kind: 'byte',
@@ -370,14 +464,7 @@ function expandRecord(entries) {
         span: draw,
       });
     }
-    if (!next?.gap && info && next && !next.gap) {
-      const nextInfo = offsetInfo(next.offset);
-      if (nextInfo) {
-        for (let value = info.value + draw; value < nextInfo.value; value += 1) {
-          rows.push({ kind: 'byte', lead: true, offset: formatOffset(info, value, false), name: '', note: null, span: 1 });
-        }
-      }
-    }
+    pushFill(info ? info.value + draw : null);
   }
   return rows;
 }
@@ -450,11 +537,12 @@ function nameNodes(name, parseMyst) {
 
 function noteChildren(entry, parseMyst) {
   const children = [];
+  const description = entry.description.trim();
   if (entry.label) {
     children.push({ type: 'strong', children: [{ type: 'text', value: entry.label }] });
-    children.push({ type: 'text', value: '—' });
+    if (description) children.push({ type: 'text', value: '—' });
   }
-  if (entry.description.trim()) children.push(...inlineNodes(entry.description, parseMyst));
+  if (description) children.push(...inlineNodes(entry.description, parseMyst));
   return children;
 }
 
@@ -473,11 +561,10 @@ function buildRecord(body, parseMyst) {
     ];
     if (row.lead) {
       const field = {};
-      if (row.span > 1) {
-        field.rowSpan = row.span;
-        field.style = byteRules(row.span);
-      }
-      cells.push(recordCell('record-field', nameNodes(row.name, parseMyst), field));
+      if (row.span > 1) field.rowSpan = row.span;
+      if (row.span > 1 && !row.compact) field.style = byteRules(row.span);
+      const fieldClass = row.compact ? 'record-field compact' : 'record-field';
+      cells.push(recordCell(fieldClass, nameNodes(row.name, parseMyst), field));
       if (row.note) {
         const size = noteFontRem(row.note, row.span);
         const note = { style: `font-size: ${size.toFixed(2)}rem` };
@@ -586,7 +673,7 @@ const record = {
   body: {
     type: String,
     required: true,
-    doc: 'A YAML list. Each field is [offset, size, name, description]. Size is byte, word, long, three bytes, four words, or bytes (variable-length; follow with "..."). An entry "..." is the omitted middle.',
+    doc: 'A YAML list. Each field is [offset, size, name, description]. Size is byte, word, long, three bytes, four words, rectangle, point, keyrecord, pascal string, N bytes, block, N bytes, or bytes (variable-length; follow with "..."). An entry "..." is the omitted middle.',
   },
   run(data, _vfile, ctx) {
     let diagram;

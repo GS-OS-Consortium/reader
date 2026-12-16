@@ -314,6 +314,25 @@ aside.admonition.important > :last-child {
   margin-bottom: 0;
 }
 
+aside.admonition.warning {
+  margin: 1rem 0;
+  padding: 0.35rem 0;
+  background: none;
+  border: none;
+  border-top: 1px solid #222;
+  border-bottom: 1px solid #222;
+}
+
+aside.admonition.warning .admonition-title {
+  margin: 0 0 0.3rem;
+  font-weight: 700;
+  font-style: normal;
+}
+
+aside.admonition.warning > :last-child {
+  margin-bottom: 0;
+}
+
 aside.admonition.note {
   margin: 1rem 0;
   background: none;
@@ -495,10 +514,14 @@ table.record .record-field em {
   padding: 0 0.35em;
 }
 
-table.record .record-field.gap {
-  height: 3.1em;
+table.record .record-field.gap,
+table.record .record-field.compact {
   border-left-style: dotted;
   border-right-style: dotted;
+}
+
+table.record .record-field.gap {
+  height: 3.1em;
 }
 
 table.record .record-note {
